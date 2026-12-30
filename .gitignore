@@ -1,0 +1,18 @@
+node_modules/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+# Local data directories used while developing
+/data/
+*.db
+*.db-shm
+*.db-wal
+# What scripts/release.mjs makes
+/release/
+/release-notes.md

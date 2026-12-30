@@ -1,0 +1,14 @@
+{
+  "id": "dglab_coyote",
+  "name": "DG-LAB Coyote",
+  "description": "Coyote 2.0 and 3.0 two-channel e-stim boxes, over Bluetooth. Not tried on a device yet.",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "official": true,
+  "transports": ["bluetooth"],
+  "discovery": [
+    { "source": "bluetooth", "properties": { "name": "47L121*" } },
+    { "source": "bluetooth", "properties": { "name": "D-LAB ESTIM*" } },
+    { "source": "bluetooth", "properties": { "service": "955a180b-0fe2-f5aa-a094-84b8d4f3e8ad" } }
+  ]
+}

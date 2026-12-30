@@ -1,0 +1,37 @@
+{
+  "name": "nexumplus",
+  "version": "0.1.0",
+  "private": true,
+  "license": "LGPL-3.0-only",
+  "description": "Self-hosted server and web interface to discover, drive and automate adult hardware.",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "packages/*",
+    "integrations/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n core,app -c blue,green \"npm run dev -w @nexumplus/core\" \"npm run dev -w @nexumplus/app\"",
+    "build": "npm run build --workspaces",
+    "start": "npm start -w @nexumplus/core",
+    "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "npm run typecheck --workspaces",
+    "check": "npm run typecheck && npm run lint && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.14.0",
+    "globals": "^17.15.1",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.5.1"
+  },
+  "packageManager": "npm@12.2.3"
+}

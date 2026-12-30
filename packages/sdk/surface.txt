@@ -1,0 +1,722 @@
+@nexumplus/sdk 1.0.0
+.: index.ts
+./card: card.ts
+./pack: pack.ts
+./testing: testing/index.ts
+
+// archive.d.ts
+export declare const ARCHIVE_LIMITS: {
+    readonly archiveBytes: number;
+    readonly unpackedBytes: number;
+    readonly fileBytes: number;
+    readonly entries: 500;
+    readonly pathLength: 200;
+    readonly manifestBytes: number;
+};
+export declare const VERSION_PATTERN = "(?:0|[1-9][0-9]{0,5})(?:\\.(?:0|[1-9][0-9]{0,5})){2}(?:-[0-9a-z-]+(?:\\.[0-9a-z-]+)*)?";
+export declare function isVersion(text: string): boolean;
+export declare function toArchiveName(id: string, version: string): string;
+export declare function parseArchiveName(name: string): {
+    id: string;
+    version: string;
+} | undefined;
+export declare function isUsableId(id: string): boolean;
+export declare function explainBadPath(path: string): string | undefined;
+export declare function explainUnexpectedFile(path: string): string | undefined;
+export interface TarEntry {
+    path: string;
+    content?: Uint8Array;
+    type?: string;
+    linkName?: string;
+    isExecutable?: boolean;
+}
+export declare function createTar(entries: readonly TarEntry[]): Buffer;
+
+// blocks.d.ts
+export type DeviceCard = BlockCard | CustomCard;
+export interface BlockCard {
+    type: 'blocks';
+    key: string;
+    name: string;
+    blocks: CardBlock[];
+}
+export interface CustomCard {
+    type: 'custom';
+    key: string;
+}
+export type CardBlock = GroupBlock | LeafBlock;
+export interface GroupBlock {
+    type: 'group';
+    title?: string;
+    blocks: LeafBlock[];
+}
+export type LeafBlock = {
+    type: 'capabilities';
+    layout?: 'column' | 'row';
+    capabilities: string[];
+} | {
+    type: 'attributes';
+    attributes: string[];
+} | {
+    type: 'heading';
+    text: string;
+} | {
+    type: 'text';
+    text: string;
+};
+
+// card.d.ts
+import type { Attribute, Capability, CapabilityValue, DeviceInfo } from './device.ts';
+import type { JsonObject } from './json.ts';
+export interface CardElement {
+    context: CardContext;
+}
+export interface CardContext {
+    readonly device: CardDevice;
+    readonly state: CardState;
+    readonly access: Readonly<Record<string, CardAccess>>;
+    readonly config: Readonly<JsonObject>;
+    readonly language: string;
+    readonly translate: (english: string) => string;
+    readonly send: (command: CardCommand) => Promise<CardCommandResult>;
+}
+export interface CardDevice {
+    readonly id: string;
+    readonly name: string;
+    readonly info: Readonly<DeviceInfo>;
+    readonly attributes: readonly Attribute[];
+    readonly capabilities: readonly Capability[];
+}
+export type CardState = Readonly<Record<string, string | number | boolean | null>>;
+export interface CardAccess {
+    readonly refusal: 'forbidden' | 'device_not_allowed' | 'sensitivity_too_high' | null;
+    readonly max: number | null;
+    readonly maxFrom: 'device' | 'account' | 'token' | null;
+}
+export interface CardCommand {
+    capability: string;
+    value?: CapabilityValue;
+    durationMs?: number;
+}
+export interface CardCommandResult {
+    readonly requested: CapabilityValue;
+    readonly applied: CapabilityValue;
+    readonly limited: boolean;
+    readonly limitedBy: 'device' | 'account' | 'token' | null;
+    readonly durationMs: number | null;
+    readonly delivery: 'confirmed' | 'sent' | 'ramping' | 'superseded';
+}
+export interface CardCommandError extends Error {
+    readonly code: string;
+    readonly message: string;
+}
+
+// device.d.ts
+import type { DeviceCard } from './blocks.ts';
+import type { PatternFrame, PatternSupport } from './pattern.ts';
+export declare const CAPABILITY_ROLES: readonly ["vibration", "estim_intensity", "shock", "rotation", "oscillation", "stroke", "constriction", "inflation", "suction", "heat", "lock", "mode", "frequency", "pulse_width", "speed", "range", "ramp", "fluid", "light", "sound", "speech", "message", "power", "other"];
+export type CapabilityRole = (typeof CAPABILITY_ROLES)[number];
+export declare const ATTRIBUTE_ROLES: readonly ["battery", "signal", "temperature", "pressure", "force", "heart_rate", "breathing_rate", "motion", "position", "contact", "duration", "status", "other"];
+export type AttributeRole = (typeof ATTRIBUTE_ROLES)[number];
+export declare const SENSITIVITIES: readonly ["none", "low", "high", "critical"];
+export type Sensitivity = (typeof SENSITIVITIES)[number];
+export declare const LINK_LOSS_BEHAVIOURS: readonly ["stops", "keeps", "unknown"];
+export type LinkLossBehaviour = (typeof LINK_LOSS_BEHAVIOURS)[number];
+export interface Option {
+    value: string;
+    label: string;
+}
+interface AttributeBase {
+    key: string;
+    name: string;
+    role: AttributeRole;
+}
+export type Attribute = AttributeBase & ({
+    kind: 'number';
+    unit?: string;
+    min?: number;
+    max?: number;
+} | {
+    kind: 'boolean';
+} | {
+    kind: 'text';
+} | {
+    kind: 'choice';
+    options: Option[];
+});
+export interface DurationRange {
+    min: number;
+    max: number;
+    default: number;
+}
+export interface CapabilityLimits {
+    max?: number;
+    maxRise?: number;
+    maxActiveMs?: number | null;
+}
+export interface InitialLimit {
+    max?: number;
+    maxRise?: number;
+}
+interface CapabilityBase {
+    key: string;
+    name: string;
+    role: CapabilityRole;
+    sensitivity: Sensitivity;
+    group?: string;
+    when?: {
+        capability: string;
+        in: string[];
+    };
+    limits?: CapabilityLimits;
+    initialLimit?: InitialLimit;
+    linkLoss?: LinkLossBehaviour;
+    isStopOptional?: boolean;
+    isAdjustable?: boolean;
+}
+export interface LevelCapability extends CapabilityBase {
+    kind: 'level';
+    min: number;
+    max: number;
+    step: number;
+    unit?: string;
+    safeValue: number | null;
+    pattern?: PatternSupport;
+}
+export interface PositionCapability extends CapabilityBase {
+    kind: 'position';
+    min: number;
+    max: number;
+    step: number;
+    unit?: string;
+    duration: DurationRange;
+    safeValue: number | null;
+    pattern?: PatternSupport;
+}
+export interface ToggleCapability extends CapabilityBase {
+    kind: 'toggle';
+    safeValue: boolean | null;
+}
+export interface ChoiceCapability extends CapabilityBase {
+    kind: 'choice';
+    options: Option[];
+    safeValue: string | null;
+}
+export interface ActionCapability extends CapabilityBase {
+    kind: 'action';
+    duration?: DurationRange;
+    safeValue: null;
+}
+export interface NumberCapability extends CapabilityBase {
+    kind: 'number';
+    min: number;
+    max: number;
+    step: number;
+    unit?: string;
+    safeValue: number | null;
+}
+export interface TextCapability extends CapabilityBase {
+    kind: 'text';
+    maxLength: number;
+    safeValue: string | null;
+}
+export type Capability = LevelCapability | PositionCapability | ToggleCapability | ChoiceCapability | ActionCapability | NumberCapability | TextCapability;
+export type CapabilityKind = Capability['kind'];
+export type CapabilityValue = number | boolean | string | null;
+export type AttributeValue = number | boolean | string | null;
+export interface DeviceInfo {
+    manufacturer?: string;
+    model?: string;
+    firmware?: string;
+    hardware?: string;
+    serialNumber?: string;
+}
+export interface DeviceDescriptor {
+    key: string;
+    name: string;
+    info?: DeviceInfo;
+    attributes?: Attribute[];
+    capabilities?: Capability[];
+    cards?: DeviceCard[];
+    minCommandIntervalMs?: number;
+}
+export interface DriverCommand {
+    capability: string;
+    value: CapabilityValue;
+    durationMs?: number;
+}
+export type Delivery = 'confirmed' | 'sent';
+export declare class CommandRefusal extends Error {
+    readonly name = "CommandRefusal";
+    readonly code: string;
+    constructor(code: string, message: string, options?: ErrorOptions);
+    static [Symbol.hasInstance](value: unknown): boolean;
+}
+export interface StopOptions {
+    keep: readonly string[];
+    safeValues: Readonly<Record<string, CapabilityValue>>;
+}
+export interface DeviceDriver {
+    send(command: DriverCommand): Promise<Delivery>;
+    play?(frame: PatternFrame): Promise<Delivery>;
+    stop?(options: StopOptions): Promise<Delivery>;
+    setCeilings?(ceilings: Readonly<Record<string, number>>): void | Promise<void>;
+    watch?(): () => void;
+}
+export interface ReportedValues {
+    attributes?: Record<string, AttributeValue>;
+    capabilities?: Record<string, CapabilityValue>;
+}
+export interface DeviceHandle {
+    readonly id: string;
+    setAvailable: (values?: ReportedValues) => void;
+    setUnavailable: () => void;
+    report: (values: ReportedValues) => void;
+    override: (capabilities: Record<string, CapabilityValue>) => void;
+    describe: (descriptor: DeviceDescriptor) => void;
+    setInfo: (info: DeviceInfo) => void;
+}
+export {};
+
+// errors.d.ts
+export declare function isErrorNamed(name: string, value: unknown): boolean;
+
+// flow.d.ts
+import type { JsonObject } from './json.ts';
+import type { DiscoveredItem } from './manifest.ts';
+import type { Option } from './device.ts';
+import type { Logger } from './integration.ts';
+import type { Transports } from './transports.ts';
+interface FieldBase {
+    key: string;
+    label: string;
+    description?: string;
+    required?: boolean;
+}
+export type FormField = FieldBase & ({
+    type: 'text';
+    default?: string;
+    minLength?: number;
+    maxLength?: number;
+    pattern?: string;
+} | {
+    type: 'password';
+    maxLength?: number;
+} | {
+    type: 'number';
+    default?: number;
+    min?: number;
+    max?: number;
+    step?: number;
+    unit?: string;
+} | {
+    type: 'boolean';
+    default?: boolean;
+} | {
+    type: 'choice';
+    default?: string;
+    options: Option[];
+});
+export type FormValues = Record<string, string | number | boolean>;
+export interface FormError {
+    field?: string;
+    code: string;
+    message: string;
+}
+export interface FormResult {
+    type: 'form';
+    step: string;
+    title: string;
+    description?: string;
+    fields: FormField[];
+    errors?: FormError[];
+}
+export interface CreateResult {
+    type: 'create';
+    title: string;
+    data: JsonObject;
+    uniqueId?: string;
+    discovered?: Pick<DiscoveredItem, 'source' | 'key'>[];
+}
+export interface AbortResult {
+    type: 'abort';
+    reason: string;
+    message: string;
+}
+export type FlowResult = FormResult | CreateResult | AbortResult;
+export interface ConfigFlow {
+    start(): FlowResult | Promise<FlowResult>;
+    submit(step: string, values: FormValues): FlowResult | Promise<FlowResult>;
+}
+export interface FlowContext extends Transports {
+    readonly discovered: DiscoveredItem | undefined;
+    readonly entries: readonly {
+        title: string;
+        uniqueId: string | undefined;
+    }[];
+    readonly log: Logger;
+    readonly signal: AbortSignal;
+    discover: (durationMs: number) => Promise<DiscoveredItem[]>;
+}
+export {};
+
+// index.d.ts
+export * from './blocks.ts';
+export * from './device.ts';
+export * from './flow.ts';
+export * from './integration.ts';
+export * from './json.ts';
+export * from './keep-connected.ts';
+export * from './manifest.ts';
+export * from './pattern.ts';
+export * from './request-queue.ts';
+export * from './serial-lines.ts';
+export * from './serial-ports.ts';
+export * from './transports.ts';
+
+// integration.d.ts
+import type { DeviceDescriptor, DeviceDriver, DeviceHandle } from './device.ts';
+import type { ConfigFlow, FlowContext } from './flow.ts';
+import type { JsonObject } from './json.ts';
+import type { Transports } from './transports.ts';
+type LogMethod = {
+    (message: string): void;
+    (details: object, message: string): void;
+};
+export interface Logger {
+    debug: LogMethod;
+    info: LogMethod;
+    warn: LogMethod;
+    error: LogMethod;
+}
+export interface EntryContext<Data> extends Transports {
+    readonly id: string;
+    readonly title: string;
+    readonly data: Data;
+    readonly log: Logger;
+    readonly signal: AbortSignal;
+    addDevice: (descriptor: DeviceDescriptor, driver: DeviceDriver) => DeviceHandle;
+    saveData: (data: JsonObject) => void;
+}
+export type Teardown = () => void | Promise<void>;
+export interface Integration<Data = unknown> {
+    createFlow(context: FlowContext): ConfigFlow;
+    parseEntry(data: JsonObject): Data;
+    setup(entry: EntryContext<Data>): void | Teardown | Promise<void | Teardown>;
+}
+export declare function defineIntegration<Data>(integration: Integration<Data>): Integration<Data>;
+export {};
+
+// json.d.ts
+export type JsonValue = string | number | boolean | null | JsonValue[] | {
+    [key: string]: JsonValue;
+};
+export type JsonObject = {
+    [key: string]: JsonValue;
+};
+
+// keep-connected.d.ts
+export interface KeepConnectedOptions {
+    signal: AbortSignal;
+    connect: (signal: AbortSignal) => Promise<{
+        closed: Promise<unknown>;
+    }>;
+    onError?: (error: unknown) => void;
+    minDelayMs?: number;
+    maxDelayMs?: number;
+}
+export declare function keepConnected(options: KeepConnectedOptions): Promise<void>;
+
+// manifest.d.ts
+import type { Transport } from './transports.ts';
+export declare const SDK_API_VERSION = 1;
+export interface IntegrationManifest {
+    id: string;
+    name: string;
+    description?: string;
+    version: string;
+    apiVersion: number;
+    official: boolean;
+    transports?: Transport[];
+    discovery?: DiscoveryMatcher[];
+    cards?: ManifestCard[];
+}
+export interface ManifestCard {
+    key: string;
+    name: string;
+    module: string;
+}
+export type DiscoveryProperty = string | number | boolean | string[];
+export interface DiscoveredItem {
+    source: string;
+    key: string;
+    name: string;
+    properties: Record<string, DiscoveryProperty>;
+}
+export interface DiscoveryMatcher {
+    source: string;
+    properties: Record<string, string | number | boolean>;
+}
+
+// pack.d.ts
+export * from './archive.ts';
+export interface PackedIntegration {
+    id: string;
+    version: string;
+    fileName: string;
+    tag: string;
+    archive: Buffer;
+    sha256: string;
+    files: string[];
+    warnings: string[];
+}
+export declare function packIntegration(folder: string): Promise<PackedIntegration>;
+
+// pattern.d.ts
+export interface PatternSupport {
+    stepMs: number;
+    pointsPerFrame: number;
+    with?: string[];
+}
+export interface FramePoint {
+    value: number;
+    durationMs: number;
+    with: Record<string, number>;
+}
+export interface PatternFrame {
+    capability: string;
+    points: FramePoint[];
+}
+
+// request-queue.d.ts
+export interface RequestOptions<Reply> {
+    isReply?: (message: Reply) => boolean;
+    timeoutMs?: number;
+}
+export declare class RequestQueue<Reply> {
+    #private;
+    constructor({ timeoutMs }?: {
+        timeoutMs?: number;
+    });
+    ask(send: () => Promise<void>, options?: RequestOptions<Reply>): Promise<Reply>;
+    receive(message: Reply): boolean;
+    close(error?: Error): void;
+}
+
+// serial-lines.d.ts
+import { type RequestOptions } from './request-queue.ts';
+import { type SerialConnection } from './transports.ts';
+export interface SerialLinesOptions {
+    separator?: string;
+    ending?: string;
+    timeoutMs?: number;
+    onLine?: (line: string) => void;
+}
+export declare class SerialLines {
+    #private;
+    constructor(connection: SerialConnection, options?: SerialLinesOptions);
+    send(line: string): Promise<void>;
+    ask(line: string, options?: RequestOptions<string>): Promise<string>;
+}
+
+// serial-ports.d.ts
+import type { Option } from './device.ts';
+import type { SerialPortInfo, SerialPortReference } from './transports.ts';
+export declare function toPortReference({ path, vendorId, productId, serialNumber }: SerialPortInfo): SerialPortReference;
+export declare function findPort<Port extends SerialPortReference>(ports: readonly Port[], wanted: string | SerialPortReference): Port | undefined;
+export declare function toPortOptions(ports: readonly SerialPortInfo[]): Option[];
+
+// testing/fake-bluetooth.d.ts
+import { type BluetoothCharacteristic, type BluetoothConnection, type BluetoothDevice, type BluetoothTransport } from '../transports.ts';
+import { FakeLink } from './fake-link.ts';
+export interface FakeCharacteristic {
+    service: string;
+    uuid: string;
+    value?: Uint8Array;
+    write?: 'with response' | 'without response' | 'both';
+    canNotify?: boolean;
+}
+export interface FakePeripheralOptions extends Partial<Omit<BluetoothDevice, 'id'>> {
+    id: string;
+    characteristics?: FakeCharacteristic[];
+}
+export interface FakeWrite {
+    service: string;
+    characteristic: string;
+    data: Buffer;
+    withoutResponse: boolean;
+}
+export declare class FakePeripheral {
+    #private;
+    readonly device: BluetoothDevice;
+    readonly characteristics: readonly BluetoothCharacteristic[];
+    readonly values: Map<string, Uint8Array<ArrayBufferLike>>;
+    readonly writes: FakeWrite[];
+    onWrite: (write: FakeWrite) => void | Promise<void>;
+    isInRange: boolean;
+    connectError: Error | undefined;
+    link: FakeLink | undefined;
+    constructor({ characteristics, ...device }: FakePeripheralOptions);
+    get isConnected(): boolean;
+    isSubscribed(service: string, characteristic: string): boolean;
+    notify(service: string, characteristic: string, data: Uint8Array): void;
+    lose(): void;
+    connect(): BluetoothConnection;
+}
+export declare class FakeBluetooth implements BluetoothTransport {
+    #private;
+    readonly peripherals: Map<string, FakePeripheral>;
+    isAvailable: boolean;
+    isStarted: boolean;
+    add(options: FakePeripheralOptions): FakePeripheral;
+    announce(peripheral: FakePeripheral): void;
+    turnOff(): void;
+    scan(): Promise<BluetoothDevice[]>;
+    connect(id: string): Promise<BluetoothConnection>;
+    get isScanning(): boolean;
+    start(onFailure: (error: Error) => void): Promise<void>;
+    stop(): Promise<void>;
+    startScan(onSeen: (device: BluetoothDevice) => void): Promise<void>;
+    stopScan(): Promise<void>;
+}
+
+// testing/fake-link.d.ts
+import type { Link } from '../transports.ts';
+export declare class FakeLink implements Link {
+    #private;
+    readonly closed: Promise<Error | undefined>;
+    isOpen: boolean;
+    constructor();
+    close(): Promise<void>;
+    lose(error: Error | undefined): void;
+}
+
+// testing/fake-serial.d.ts
+import { type SerialConnection, type SerialPortInfo, type SerialPortReference, type SerialSettings, type SerialTransport } from '../transports.ts';
+import { FakeLink } from './fake-link.ts';
+export type SerialPeer = (data: Uint8Array, port: FakeSerialPort) => void;
+export declare function answerLines(answer: (line: string) => string | undefined, { separator, ending }?: {
+    separator?: string;
+    ending?: string;
+}): SerialPeer;
+export declare class FakeSerialPort {
+    #private;
+    readonly info: Omit<SerialPortInfo, 'isFree'>;
+    peer: SerialPeer;
+    readonly written: Buffer[];
+    settings: SerialSettings | undefined;
+    signals: {
+        dtr?: boolean;
+        rts?: boolean;
+    };
+    writeError: Error | undefined;
+    link: FakeLink | undefined;
+    constructor(info: Omit<SerialPortInfo, 'isFree'>, peer: SerialPeer);
+    get isOpen(): boolean;
+    send(data: Uint8Array | string): void;
+    open(settings: SerialSettings): SerialConnection;
+}
+export declare class FakeSerial implements SerialTransport {
+    readonly ports: Map<string, FakeSerialPort>;
+    plug(info: Omit<SerialPortInfo, 'isFree'>, peer?: SerialPeer): FakeSerialPort;
+    unplug(path: string): void;
+    list(): Promise<SerialPortInfo[]>;
+    open(wanted: string | SerialPortReference, settings: SerialSettings): Promise<SerialConnection>;
+}
+
+// testing/index.d.ts
+export * from './fake-bluetooth.ts';
+export * from './fake-serial.ts';
+export * from './texts.ts';
+
+// testing/texts.d.ts
+import type { CommandRefusal, DeviceDescriptor } from '../device.ts';
+import type { FlowResult } from '../flow.ts';
+import type { IntegrationManifest } from '../manifest.ts';
+export declare function textsOf(...sources: (IntegrationManifest | DeviceDescriptor | FlowResult | CommandRefusal)[]): string[];
+
+// transports.d.ts
+export declare const TRANSPORTS: readonly ["serial", "bluetooth", "network"];
+export type Transport = (typeof TRANSPORTS)[number];
+export declare const TRANSPORT_ERRORS: readonly ["port_in_use", "port_not_found", "access_denied", "adapter_unavailable", "device_in_use", "unreachable", "not_supported", "timeout", "closed", "failed"];
+export type TransportErrorCode = (typeof TRANSPORT_ERRORS)[number];
+export declare class TransportError extends Error {
+    readonly name = "TransportError";
+    readonly code: TransportErrorCode;
+    constructor(code: TransportErrorCode, message: string, options?: ErrorOptions);
+    static [Symbol.hasInstance](value: unknown): boolean;
+}
+export interface Transports {
+    readonly serial: SerialTransport;
+    readonly bluetooth: BluetoothTransport;
+}
+export interface Link {
+    readonly closed: Promise<Error | undefined>;
+    close(): Promise<void>;
+}
+export interface SerialPortInfo {
+    path: string;
+    vendorId?: string;
+    productId?: string;
+    serialNumber?: string;
+    manufacturer?: string;
+    isFree: boolean;
+}
+export type SerialPortReference = Pick<SerialPortInfo, 'path' | 'vendorId' | 'productId' | 'serialNumber'>;
+export interface SerialSettings {
+    baudRate: number;
+    dataBits?: 5 | 6 | 7 | 8;
+    stopBits?: 1 | 2;
+    parity?: 'none' | 'even' | 'odd';
+    hardwareFlowControl?: boolean;
+}
+export interface SerialTransport {
+    list(): Promise<SerialPortInfo[]>;
+    open(port: string | SerialPortReference, settings: SerialSettings): Promise<SerialConnection>;
+}
+export interface SerialConnection extends Link {
+    readonly path: string;
+    write(data: Uint8Array | string): Promise<void>;
+    onData(listener: (data: Uint8Array) => void): () => void;
+    setSignals(signals: {
+        dtr?: boolean;
+        rts?: boolean;
+    }): Promise<void>;
+}
+export interface BluetoothDevice {
+    id: string;
+    name?: string;
+    services: string[];
+    manufacturer?: {
+        id: number;
+        data: Uint8Array;
+    };
+    rssi: number;
+    isConnectable: boolean;
+}
+export interface BluetoothTransport {
+    scan(durationMs: number): Promise<BluetoothDevice[]>;
+    connect(id: string, options?: BluetoothConnectOptions): Promise<BluetoothConnection>;
+}
+export interface BluetoothConnectOptions {
+    timeoutMs?: number;
+}
+export interface BluetoothCharacteristic {
+    service: string;
+    uuid: string;
+    canRead: boolean;
+    canWrite: boolean;
+    canWriteWithoutResponse: boolean;
+    canNotify: boolean;
+}
+export interface BluetoothConnection extends Link {
+    readonly id: string;
+    readonly name: string | undefined;
+    readonly characteristics: readonly BluetoothCharacteristic[];
+    read(service: string, characteristic: string): Promise<Uint8Array>;
+    write(service: string, characteristic: string, data: Uint8Array, options?: {
+        withoutResponse?: boolean;
+    }): Promise<void>;
+    subscribe(service: string, characteristic: string, listener: (data: Uint8Array) => void): Promise<() => void>;
+}
+export declare function toUuid(uuid: string): string;

@@ -1,0 +1,85 @@
+# Makes and publishes a version when its tag is pushed: see "Making a release" in docs/architecture.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+      - name: The tag is the version
+        run: test "$GITHUB_REF_NAME" = "v$(node --print 'require("./package.json").version')"
+      - run: npm install --global npm@12.2.3
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run check
+      # Both architectures from here: nothing is compiled.
+      - run: node --conditions=development scripts/release.mjs --out release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            release/
+            release-notes.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  # Each archive starts on its own processor, on the oldest system there is to serve.
+  try:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Start it on Debian 12
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: docker run --rm --volume "$PWD:/work:ro" --user 1000:1000 debian:12 bash -c 'bash /work/scripts/smoke.sh /work/release/nexum-plus-*-linux-'"$ARCH"'.tar.gz'
+
+  publish:
+    needs: [build, try]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          # A trial (1.2.0-beta.1) is never offered as the latest version.
+          options=()
+          case $GITHUB_REF_NAME in *-*) options+=(--prerelease) ;; esac
+          # Everything is attached before anyone sees it.
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "Nexum+ ${GITHUB_REF_NAME#v}" --notes-file release-notes.md "${options[@]}"

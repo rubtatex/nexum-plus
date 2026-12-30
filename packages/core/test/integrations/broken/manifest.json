@@ -1,0 +1,1 @@
+{ "id": "broken", "name": "Broken", "version": "1.0.0", "apiVersion": 1, "official": false, "discovery": [{ "source": "test", "properties": { "model": "broken-*" } }] }

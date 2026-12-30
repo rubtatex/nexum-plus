@@ -1,0 +1,21 @@
+{
+  "ZC95": "ZC95",
+  "Four-channel e-stim box, over its serial port. Not yet tried on a real one.": "Vierkanaliges E-Stim-Gerät, über seinen seriellen Anschluss. Noch nicht an einem echten Gerät erprobt.",
+
+  "Where is the ZC95 plugged in?": "Wo ist das ZC95 angeschlossen?",
+  "Port": "Anschluss",
+  "This is not a ZC95": "Das ist kein ZC95",
+  "No free serial port": "Kein freier serieller Anschluss",
+
+  "Channels": "Kanäle",
+  "Channel {number}": "Kanal {number}",
+  "Dial {number}": "Regler {number}",
+  "Output {number}": "Ausgang {number}",
+  "Pattern": "Muster",
+  "Off": "Aus",
+
+  "No pattern is running": "Kein Muster läuft",
+  "The pattern \"{pattern}\" is not running": "Das Muster „{pattern}“ läuft nicht",
+  "The box was stopped meanwhile": "Das Gerät wurde inzwischen gestoppt",
+  "The box refused: {reason}": "Vom Gerät abgelehnt: {reason}"
+}

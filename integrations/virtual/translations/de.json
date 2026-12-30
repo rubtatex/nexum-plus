@@ -1,0 +1,44 @@
+{
+  "Virtual device": "Virtuelles Gerät",
+  "A simulated device, to try the interface or write automations without hardware.": "Ein simuliertes Gerät, um die Oberfläche zu testen oder Automatisierungen ohne Hardware zu schreiben.",
+
+  "Name the virtual device": "Name des virtuellen Geräts",
+  "Name": "Name",
+  "Virtual box": "Virtuelle Box",
+  "Another virtual device has this name": "Ein anderes virtuelles Gerät hat diesen Namen",
+  "What does it have?": "Was hat es?",
+  "Channels": "Kanäle",
+  "Lock": "Schloss",
+
+  "Channel {letter}": "Kanal {letter}",
+  "Battery": "Akku",
+  "Temperature": "Temperatur",
+  "Charging": "Wird geladen",
+  "Activity": "Aktivität",
+  "Idle": "In Ruhe",
+  "Running": "In Betrieb",
+  "Mode": "Modus",
+  "Continuous": "Dauerhaft",
+  "Pulse": "Impulse",
+  "Waves": "Wellen",
+  "Frequency": "Frequenz",
+  "Rotation": "Drehung",
+  "Stroke": "Hub",
+  "Light": "Licht",
+  "Beep": "Piepton",
+  "Message": "Nachricht",
+
+  "Reachable": "Erreichbar",
+  "Acknowledges commands": "Bestätigt Befehle",
+  "Turn a knob on the box": "Einen Knopf an der Box drehen",
+
+  "Refuses commands": "Lehnt Befehle ab",
+  "The virtual box refuses every command": "Die virtuelle Box lehnt jeden Befehl ab",
+
+  "Rotation dial": "Drehregler",
+  "Outputs": "Ausgänge",
+  "Box": "Box",
+  "Nothing here is real": "Nichts hier ist echt",
+  "Unreachable": "Nicht erreichbar",
+  "Not allowed": "Nicht erlaubt"
+}

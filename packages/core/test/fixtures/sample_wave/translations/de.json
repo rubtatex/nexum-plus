@@ -1,0 +1,16 @@
+{
+  "Sample wave": "Testwelle",
+  "A simulated device, to try the store.": "Ein simuliertes Gerät, um den Store auszuprobieren.",
+  "A simulated device, to try the store. Now with a speed.": "Ein simuliertes Gerät, um den Store auszuprobieren. Jetzt mit Geschwindigkeit.",
+  "Name the sample": "Name des Geräts",
+  "Name": "Name",
+  "Commands received": "Empfangene Befehle",
+  "Strength": "Stärke",
+  "Intensity": "Intensität",
+  "Speed": "Geschwindigkeit",
+  "Light": "Licht",
+  "Jammed button": "Klemmender Knopf",
+  "Button": "Knopf",
+  "The button is jammed": "Der Knopf klemmt",
+  "Wave gauge": "Anzeige"
+}

@@ -1,0 +1,12 @@
+{
+  "SlvCtrl+ components": "SlvCtrl+-Komponenten",
+  "Open-hardware components with their own board, over USB. Not tried on a real component yet.": "Open-Hardware-Komponenten mit eigener Platine, über USB. Noch nicht an einer echten Komponente getestet.",
+  "Where is the component plugged in?": "Wo ist die Komponente angeschlossen?",
+  "Port": "Port",
+  "No free serial port": "Kein freier serieller Port",
+  "No component answers on this port": "An diesem Port antwortet keine Komponente",
+  "This is not a SlvCtrl+ component": "Das ist keine SlvCtrl+-Komponente",
+
+  "The component refused: {reason}": "Von der Komponente abgelehnt: {reason}",
+  "This text cannot be sent": "Dieser Text kann nicht gesendet werden"
+}

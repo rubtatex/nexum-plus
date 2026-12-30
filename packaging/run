@@ -1,0 +1,244 @@
+#!/bin/sh
+# Starts the current version of Nexum+, after having finished or undone a change of version if there is one.
+# "Versions and updates" in docs/architecture.md tells the whole story. Belongs to root, runs as the service.
+#
+# Every step may be cut by a power failure: a file is written beside, then renamed, and whatever was already done is
+# recognised and skipped the next time. Nothing here depends on the clock being right.
+# shellcheck disable=SC2030,SC2031 # what `watch` changes goes through the mark, to the next start
+set -u
+
+LAYOUT=1
+MAX_STARTS=2
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
+versions=${NEXUM_VERSIONS_PATH:-$here/versions}
+data=${NEXUM_DATA_PATH:-/var/lib/nexum-plus}
+confirm_seconds=${NEXUM_CONFIRM_SECONDS:-90}
+pause_seconds=${NEXUM_PAUSE_SECONDS:-30}
+updates=$data/updates
+mark=$updates/pending
+outcome=$updates/outcome
+
+say() {
+  printf 'nexum-plus: %s\n' "$*" >&2
+}
+
+# Nothing more can be done: without a pause the service manager would try again at once, for ever.
+give_up() {
+  say "$*"
+  sleep "$pause_seconds"
+  exit 1
+}
+
+# What comes from a file only ever becomes a part of a path once it went through one of these two.
+is_version() {
+  case $1 in
+    '' | *[!0-9a-z.-]* | [!0-9]* | *..*) return 1 ;;
+  esac
+  [ "${#1}" -le 40 ]
+}
+
+is_name() {
+  case $1 in
+    '' | *[!0-9a-z._-]* | .* | *..*) return 1 ;;
+  esac
+  [ "${#1}" -le 80 ]
+}
+
+flush() {
+  sync -- "$1" 2>/dev/null || sync
+}
+
+# replace <file> <text>
+replace() {
+  { printf '%s\n' "$2" >"$1.new"; } 2>/dev/null && flush "$1.new" && mv -f -- "$1.new" "$1"
+}
+
+first_line() {
+  if [ -f "$1" ]; then head -n 1 -- "$1" | tr -d '\r'; fi
+}
+
+is_usable() {
+  is_version "$1" && [ -x "$versions/$1/bin/node" ] && [ -f "$versions/$1/packages/core/dist/main.js" ] && [ -f "$versions/$1/release.json" ]
+}
+
+# field <name>: a value of the mark
+field() {
+  if [ -f "$mark" ]; then sed -n "s/^$1=//p" "$mark" | head -n 1 | tr -d '\r'; fi
+}
+
+read_mark() {
+  kind=$(field kind)
+  from=$(field from)
+  to=$(field to)
+  backup=$(field backup)
+  restore=$(field restore)
+  aside=$(field aside)
+  starts=$(field starts)
+  reason=$(field reason)
+  case $kind in update | return) ;; *) return 1 ;; esac
+  case $starts in '' | *[!0-9]*) return 1 ;; esac
+  case $aside in '' | history) ;; *) return 1 ;; esac
+  case $reason in *[!a-z_]*) return 1 ;; esac
+  is_version "$from" && is_version "$to" && is_name "$backup" && { [ -z "$restore" ] || is_name "$restore"; }
+}
+
+write_mark() {
+  replace "$mark" "kind=$kind
+from=$from
+to=$to
+backup=$backup
+restore=$restore
+aside=$aside
+starts=$starts
+reason=$reason"
+}
+
+# The files of a database other than the one named: they must never meet another main file.
+drop_side_files() {
+  rm -f -- "$1-wal" "$1-shm" "$1-journal"
+}
+
+# Integrations as they were: a version that is no longer there comes back. A folder of a version never changes.
+bring_integrations_back() {
+  for source in "$1"/integrations/*/*/; do
+    [ -d "$source" ] || continue
+    source=${source%/}
+    id=$(basename -- "$(dirname -- "$source")")
+    target=$data/integrations/$id/$(basename -- "$source")
+    [ -e "$target" ] && continue
+    rm -rf -- "$target.new"
+    mkdir -p -- "$data/integrations/$id" || return 1
+    # Without copying what they hold, where the disk can.
+    cp -Rl -- "$source" "$target.new" 2>/dev/null || {
+      rm -rf -- "$target.new"
+      cp -R -- "$source" "$target.new" || return 1
+    }
+    mv -- "$target.new" "$target" || return 1
+  done
+}
+
+# First step of a change. May be done again from its beginning until `starts` is written.
+begin() {
+  if [ -n "$restore" ]; then
+    kept=$updates/backups/$restore
+    [ -f "$kept/nexum.db" ] || return 1
+    bring_integrations_back "$kept" || return 1
+    cp -- "$kept/nexum.db" "$data/nexum.db.new" && flush "$data/nexum.db.new" || return 1
+    drop_side_files "$data/nexum.db"
+    mv -f -- "$data/nexum.db.new" "$data/nexum.db" || return 1
+  fi
+  if [ "$aside" = history ] && [ -f "$data/history.db" ]; then
+    # The file last: as long as it is there, this is to be done again.
+    for suffix in -shm -wal ''; do
+      [ ! -f "$data/history.db$suffix" ] || mv -f -- "$data/history.db$suffix" "$updates/backups/$backup/" || return 1
+    done
+  fi
+  replace "$versions/current" "$to"
+}
+
+# Puts everything back as it was before the change. Moves rather than copies: it must work on a full disk.
+undo() {
+  say "version $to did not work ($reason): going back to $from"
+  # First, so that this is what goes on after a power failure. If it cannot be written, `starts` says the same.
+  write_mark || say "the disk does not accept anything"
+  kept=$updates/backups/$backup
+  data_state=restored
+  if [ -f "$kept/nexum.db" ]; then
+    drop_side_files "$data/nexum.db"
+    mv -f -- "$kept/nexum.db" "$data/nexum.db" || give_up "the data could not be put back from $kept"
+  elif [ ! -d "$kept" ]; then
+    say "the backup $kept is missing: the data stays as it is"
+    data_state=lost
+  fi
+  bring_integrations_back "$kept" || say "an integration could not be put back"
+  if [ -f "$kept/history.db" ]; then
+    # Only with the file they belong to: alone, they are those that have just been moved.
+    if [ -f "$data/history.db" ]; then
+      drop_side_files "$data/history.db"
+      rm -f -- "$data/history.db"
+    fi
+    for suffix in -shm -wal ''; do
+      [ ! -f "$kept/history.db$suffix" ] || mv -f -- "$kept/history.db$suffix" "$data/" || say "the history could not be put back"
+    done
+  fi
+  # Before anything is written: this is what makes room.
+  if [ "$kind" = update ] && [ "$to" != "$from" ]; then rm -rf -- "${versions:?}/$to"; fi
+  replace "$versions/current" "$from" || give_up "$versions/current cannot be written"
+  replace "$outcome" "result=undone
+kind=$kind
+from=$from
+to=$to
+reason=$reason
+data=$data_state" || say "what happened could not be written down"
+  rm -f -- "$mark" || give_up "$mark cannot be removed"
+}
+
+# watch <start>: ends the server if it has not confirmed this start in time. Not a child of the server, which would
+# have to look after it. The service manager ends it with everything else when the service stops.
+watch() {
+  server=$$
+  (
+    (
+      sleep "$confirm_seconds"
+      read_mark && [ "$starts" = "$1" ] && [ -z "$reason" ] || exit 0
+      say "version $to has not confirmed that it works after $confirm_seconds seconds"
+      reason=not_confirmed
+      write_mark
+      kill -TERM "$server" 2>/dev/null
+      sleep 10
+      kill -KILL "$server" 2>/dev/null
+    ) </dev/null &
+  )
+}
+
+if [ -f "$mark" ]; then
+  if ! read_mark; then
+    say "$mark cannot be read: it is put aside"
+    mv -f -- "$mark" "$mark.unreadable" || rm -f -- "$mark"
+  else
+    if [ -z "$reason" ]; then
+      if ! is_usable "$to"; then
+        reason=files_missing
+      elif [ "$starts" -eq 0 ] && ! begin; then
+        reason=not_applied
+      elif [ "$starts" -ge "$MAX_STARTS" ]; then
+        reason=did_not_start
+      else
+        starts=$((starts + 1))
+        # Without a count it could be tried for ever.
+        write_mark || reason=not_applied
+      fi
+    fi
+    if [ -n "$reason" ]; then
+      undo
+    else
+      say "$kind from $from to $to: start $starts of $MAX_STARTS"
+      watch "$starts"
+    fi
+  fi
+fi
+
+current=$(first_line "$versions/current")
+if ! is_usable "$current"; then
+  previous=$(first_line "$versions/previous")
+  if [ ! -f "$mark" ] && [ "$previous" != "$current" ] && is_usable "$previous"; then
+    say "the current version (${current:-none}) is missing or incomplete: starting $previous instead"
+    replace "$outcome" "result=replaced
+kind=update
+from=$previous
+to=$(is_version "$current" && printf '%s' "$current")
+reason=files_missing
+data=kept"
+    replace "$versions/current" "$previous"
+    current=$previous
+  else
+    give_up "no version can be started (current: ${current:-none}, previous: ${previous:-none}): run the installer again"
+  fi
+fi
+
+export NEXUM_VERSIONS_PATH="$versions"
+export NEXUM_DATA_PATH="$data"
+export NEXUM_LAYOUT="$LAYOUT"
+cd / || exit 1
+exec "$versions/$current/bin/node" "$versions/$current/packages/core/dist/main.js"

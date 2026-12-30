@@ -1,0 +1,8 @@
+{
+  "id": "sample_wave",
+  "name": "Sample wave",
+  "description": "A simulated device, to try the store.",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "official": false
+}

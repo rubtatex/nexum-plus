@@ -1,0 +1,10 @@
+{
+  "id": "virtual",
+  "name": "Virtual device",
+  "description": "A simulated device, to try the interface or write automations without hardware.",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "official": true,
+  "discovery": [{ "source": "demo", "properties": { "model": "virtual-*" } }],
+  "cards": [{ "key": "dial", "name": "Rotation dial", "module": "cards/dial.js" }]
+}

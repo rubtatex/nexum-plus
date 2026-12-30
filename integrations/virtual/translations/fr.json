@@ -1,0 +1,44 @@
+{
+  "Virtual device": "Appareil virtuel",
+  "A simulated device, to try the interface or write automations without hardware.": "Un appareil simulé, pour essayer l’interface ou écrire des automatisations sans matériel.",
+
+  "Name the virtual device": "Nom de l’appareil virtuel",
+  "Name": "Nom",
+  "Virtual box": "Boîtier virtuel",
+  "Another virtual device has this name": "Un autre appareil virtuel porte ce nom",
+  "What does it have?": "Que possède-t-il ?",
+  "Channels": "Canaux",
+  "Lock": "Verrou",
+
+  "Channel {letter}": "Canal {letter}",
+  "Battery": "Batterie",
+  "Temperature": "Température",
+  "Charging": "En charge",
+  "Activity": "Activité",
+  "Idle": "Au repos",
+  "Running": "En marche",
+  "Mode": "Mode",
+  "Continuous": "Continu",
+  "Pulse": "Impulsions",
+  "Waves": "Vagues",
+  "Frequency": "Fréquence",
+  "Rotation": "Rotation",
+  "Stroke": "Va-et-vient",
+  "Light": "Lumière",
+  "Beep": "Bip",
+  "Message": "Message",
+
+  "Reachable": "Joignable",
+  "Acknowledges commands": "Confirme les commandes",
+  "Turn a knob on the box": "Tourner un bouton du boîtier",
+
+  "Refuses commands": "Refuse les commandes",
+  "The virtual box refuses every command": "Le boîtier virtuel refuse toute commande",
+
+  "Rotation dial": "Cadran de rotation",
+  "Outputs": "Sorties",
+  "Box": "Boîtier",
+  "Nothing here is real": "Rien ici n’est réel",
+  "Unreachable": "Injoignable",
+  "Not allowed": "Non autorisé"
+}

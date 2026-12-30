@@ -1,0 +1,8 @@
+{
+  "id": "voices",
+  "name": "Voices",
+  "description": "Speaks on the audio output of the server, with Piper or eSpeak NG. Not yet tried on a Raspberry Pi.",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "official": true
+}

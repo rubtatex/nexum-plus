@@ -1,0 +1,9 @@
+{
+  "id": "slvctrl_components",
+  "name": "SlvCtrl+ components",
+  "description": "Open-hardware components with their own board, over USB. Not tried on a real component yet.",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "official": true,
+  "transports": ["serial"]
+}

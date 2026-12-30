@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "integrations": [
+    {
+      "id": "sample_wave",
+      "repository": "nexum-samples/wave",
+      "name": "Sample wave",
+      "description": "A simulated device, to try the store.",
+      "digests": {
+        "1.0.0": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "another_box",
+      "repository": "someone/nexum-another-box",
+      "name": "Another box"
+    }
+  ]
+}

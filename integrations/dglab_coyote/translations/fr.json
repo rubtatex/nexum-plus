@@ -1,0 +1,28 @@
+{
+  "DG-LAB Coyote": "DG-LAB Coyote",
+  "Coyote 2.0 and 3.0 two-channel e-stim boxes, over Bluetooth. Not tried on a device yet.": "Boîtiers d’électrostimulation à deux canaux Coyote 2.0 et 3.0, en Bluetooth. Pas encore essayé sur un appareil.",
+
+  "Connect the Coyote 2.0 ({id})": "Connecter le Coyote 2.0 ({id})",
+  "Connect the Coyote 3.0 ({id})": "Connecter le Coyote 3.0 ({id})",
+  "Turn on the Coyote": "Allumer le Coyote",
+  "No Coyote found": "Aucun Coyote trouvé",
+  "Which Coyote?": "Quel Coyote ?",
+  "Coyote": "Coyote",
+  "Coyote 2.0 ({id})": "Coyote 2.0 ({id})",
+  "Coyote 3.0 ({id})": "Coyote 3.0 ({id})",
+  "This is not a Coyote": "Ce n’est pas un Coyote",
+
+  "Battery": "Batterie",
+  "Channel {letter}": "Canal {letter}",
+  "Strength {letter}": "Puissance {letter}",
+  "Waveform {letter}": "Forme d’onde {letter}",
+  "Frequency {letter}": "Fréquence {letter}",
+  "Pulse intensity {letter}": "Intensité des impulsions {letter}",
+  "Steady": "Continue",
+  "Pulse": "Pulsations",
+  "Wave": "Vague",
+  "Heartbeat": "Battement de cœur",
+  "Climb": "Montée",
+  "Sweep": "Balayage",
+  "None": "Aucune"
+}

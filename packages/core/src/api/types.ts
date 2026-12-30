@@ -1,0 +1,120 @@
+/** Types of the public API, for clients written in TypeScript. Contains no runtime code. */
+import type { Static } from 'typebox';
+import type * as automations from './automation-schemas.ts';
+import type * as dashboards from './dashboard-schemas.ts';
+import type * as devices from './device-schemas.ts';
+import type * as history from './history-schemas.ts';
+import type * as integrations from './integration-schemas.ts';
+import type * as schemas from './schemas.ts';
+import type * as store from './store-schemas.ts';
+import type * as update from './update-schemas.ts';
+
+export type { Permission } from '../access/permissions.ts';
+export type { ClientMessage, ServerMessage } from '../realtime/protocol.ts';
+export type { Scalar, TopicState } from '../state/topic-state.ts';
+
+export type ErrorResponse = Static<typeof schemas.ErrorSchema>;
+export type User = Static<typeof schemas.UserSchema>;
+export type ManagedUser = Static<typeof schemas.ManagedUserSchema>;
+export type Restrictions = Static<typeof schemas.RestrictionsSchema>;
+export type Identity = Static<typeof schemas.IdentitySchema>;
+export type Role = Static<typeof schemas.RoleSchema>;
+export type CreateRoleRequest = Static<typeof schemas.CreateRoleBody>;
+export type UpdateRoleRequest = Static<typeof schemas.UpdateRoleBody>;
+export type OnboardingStatus = Static<typeof schemas.OnboardingStatusSchema>;
+export type OnboardingRequest = Static<typeof schemas.OnboardingBody>;
+export type LoginRequest = Static<typeof schemas.LoginBody>;
+export type ChangePasswordRequest = Static<typeof schemas.ChangePasswordBody>;
+export type CreateUserRequest = Static<typeof schemas.CreateUserBody>;
+export type UpdateUserRequest = Static<typeof schemas.UpdateUserBody>;
+export type AccessToken = Static<typeof schemas.AccessTokenSchema>;
+export type CreateAccessTokenRequest = Static<typeof schemas.CreateAccessTokenBody>;
+export type UpdateAccessTokenRequest = Static<typeof schemas.UpdateAccessTokenBody>;
+export type CreatedAccessToken = Static<typeof schemas.CreatedAccessTokenSchema>;
+export type SystemInfo = Static<typeof schemas.SystemInfoSchema>;
+export type Settings = Static<typeof schemas.SettingsSchema>;
+export type UpdateSettingsRequest = Static<typeof schemas.UpdateSettingsBody>;
+export type Setup = Static<typeof schemas.SetupSchema>;
+export type UpdateSetupRequest = Static<typeof schemas.UpdateSetupBody>;
+
+export type Attribute = Static<typeof devices.AttributeSchema>;
+export type Capability = Static<typeof devices.CapabilitySchema>;
+export type Device = Static<typeof devices.DeviceSchema>;
+export type DeviceState = Static<typeof devices.DeviceStateSchema>;
+export type UpdateDeviceRequest = Static<typeof devices.UpdateDeviceBody>;
+export type LimitRequest = Static<typeof devices.LimitBody>;
+export type CommandRequest = Static<typeof devices.CommandBody>;
+export type CommandResult = Static<typeof devices.CommandResultSchema>;
+export type Pattern = Static<typeof devices.PatternSchema>;
+export type PatternRequest = Static<typeof devices.PatternBody>;
+export type PatternResult = Static<typeof devices.PatternResultSchema>;
+export type StopSettingRequest = Static<typeof devices.StopSettingBody>;
+export type AdjustmentRequest = Static<typeof devices.AdjustmentBody>;
+export type StopOutcome = Static<typeof devices.StopOutcomeSchema>;
+export type Safety = Static<typeof devices.SafetySchema>;
+
+export type DeviceCard = Static<typeof devices.DeviceCardSchema>;
+
+export type Automation = Static<typeof automations.AutomationSchema>;
+export type AutomationDetails = Static<typeof automations.AutomationDetailsSchema>;
+export type CreateAutomationRequest = Static<typeof automations.CreateAutomationBody>;
+export type UpdateAutomationRequest = Static<typeof automations.UpdateAutomationBody>;
+export type AutomationContentRequest = Static<typeof automations.AutomationContentBody>;
+export type AutomationCheckRequest = Static<typeof automations.AutomationCheckBody>;
+export type AutomationCheck = Static<typeof automations.AutomationCheckSchema>;
+export type StartAutomationRequest = Static<typeof automations.StartAutomationBody>;
+export type GiveBackRequest = Static<typeof automations.GiveBackBody>;
+export type AutomationState = Static<typeof automations.AutomationStateSchema>;
+export type AutomationLog = Static<typeof automations.AutomationLogSchema>;
+export type AutomationRole = Static<typeof automations.AutomationRoleSchema>;
+export type { Action, AutomationContent, Condition, Day, Duration, Point, Range, ScriptUses, Trigger } from '../automations/content.ts';
+export type { Blocker, Problem } from './errors.ts';
+
+export type DashboardSummary = Static<typeof dashboards.DashboardSummarySchema>;
+export type Dashboard = Static<typeof dashboards.DashboardSchema>;
+export type DashboardSection = Dashboard['sections'][number];
+export type DashboardCard = DashboardSection['cards'][number];
+export type CreateDashboardRequest = Static<typeof dashboards.CreateDashboardBody>;
+export type UpdateDashboardRequest = Static<typeof dashboards.UpdateDashboardBody>;
+export type DashboardOrderRequest = Static<typeof dashboards.DashboardOrderBody>;
+export type LayoutRequest = Static<typeof dashboards.LayoutBody>;
+export type OpeningDashboard = Static<typeof dashboards.OpeningDashboardSchema>;
+export type OpeningDashboardRequest = Static<typeof dashboards.OpeningDashboardBody>;
+export type DashboardRole = Static<typeof dashboards.DashboardRoleSchema>;
+
+export type Integration = Static<typeof integrations.IntegrationSchema>;
+export type UpdateIntegrationRequest = Static<typeof integrations.UpdateIntegrationBody>;
+export type IntegrationTranslations = Static<typeof integrations.TranslationsSchema>;
+export type Entry = Static<typeof integrations.EntrySchema>;
+export type FormField = Static<typeof integrations.FormFieldSchema>;
+export type Flow = Static<typeof integrations.FlowSchema>;
+export type StartFlowRequest = Static<typeof integrations.StartFlowBody>;
+export type SubmitFlowRequest = Static<typeof integrations.SubmitFlowBody>;
+export type Discovery = Static<typeof integrations.DiscoverySchema>;
+export type UpdateDiscoveryRequest = Static<typeof integrations.UpdateDiscoveryBody>;
+
+export type StoreState = Static<typeof store.StoreSchema>;
+export type StoreIntegration = Static<typeof store.StoreIntegrationSchema>;
+export type StorePreview = Static<typeof store.StorePreviewSchema>;
+export type StorePreviewRequest = Static<typeof store.StorePreviewBody>;
+export type ConfirmPreviewRequest = Static<typeof store.ConfirmPreviewBody>;
+export type GoBackRequest = Static<typeof store.GoBackBody>;
+export type UpdateStoreSettingsRequest = Static<typeof store.UpdateStoreSettingsBody>;
+
+export type UpdateState = Static<typeof update.UpdateSchema>;
+export type UpdateOutcome = Static<typeof update.UpdateOutcomeSchema>;
+export type UpdatePreview = Static<typeof update.UpdatePreviewSchema>;
+export type UpdatePreviewRequest = Static<typeof update.UpdatePreviewBody>;
+export type ConfirmUpdateRequest = Static<typeof update.ConfirmUpdateBody>;
+export type UpdateCheckSettingsRequest = Static<typeof update.UpdateSettingsBody>;
+export type ReturnPreview = Static<typeof update.ReturnPreviewSchema>;
+export type ReturnRequest = Static<typeof update.ReturnBody>;
+
+export type LogLine = Static<typeof history.LogLineSchema>;
+export type LogPage = Static<typeof history.LogPageSchema>;
+export type HistorySeries = Static<typeof history.SeriesSchema>;
+export type HistoryPoints = Static<typeof history.PointsSchema>;
+export type HistorySettings = Static<typeof history.HistorySettingsSchema>;
+export type UpdateHistorySettingsRequest = Static<typeof history.UpdateHistorySettingsBody>;
+export type EraseHistoryRequest = Static<typeof history.EraseHistoryBody>;
+export type ErasedHistory = Static<typeof history.ErasedSchema>;
