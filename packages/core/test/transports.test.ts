@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import { startTestCore, type TestCoreOptions } from '../src/testing.ts';
 import { BluetoothHub } from '../src/transports/bluetooth-hub.ts';
 import { SerialHub } from '../src/transports/serial-hub.ts';
 import { toDevice } from '../src/transports/system-bluetooth.ts';
-import { toPortInfo, toTransportError } from '../src/transports/system-serial.ts';
+import { toPortInfo, toTransportError, wakeOnReadiness } from '../src/transports/system-serial.ts';
 import { deferred, FIXTURES, useFake } from './fake-integration.ts';
 
 const SETTINGS = { baudRate: 19_200 };
@@ -35,6 +36,21 @@ describe('Serial ports', () => {
     await expect(hub.open('COM3', SETTINGS, 'Other')).rejects.toMatchObject({ code: 'port_not_found' });
     serial.plug({ path: 'COM3' });
     await hub.open('COM3', SETTINGS, 'Other');
+  });
+
+  it('wake the server when the library learns that bytes are there, as it does not do so itself', async () => {
+    const poller = new EventEmitter();
+    wakeOnReadiness({ port: { poller } });
+    wakeOnReadiness({ port: {} });
+    let ran = false;
+    // What the library does: it settles a promise from a call that Node does not follow up.
+    const waiting = new Promise<void>((resolve) => poller.once('readable', resolve)).then(() => (ran = true));
+    const immediates = vi.spyOn(globalThis, 'setImmediate');
+    onTestFinished(() => immediates.mockRestore());
+    poller.emit('readable');
+    expect(immediates).toHaveBeenCalledTimes(1);
+    await waiting;
+    expect(ran).toBe(true);
   });
 
   it('are described the same way by every system, and so are their errors', () => {

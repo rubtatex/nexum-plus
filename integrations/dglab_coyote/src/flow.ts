@@ -63,7 +63,7 @@ export class CoyoteFlow implements ConfigFlow {
   }
 }
 
-/** The end of the address tells two of them apart. */
+/** The end of the address tells two of them apart. A real 3.0 announces no name: which one it is shows once connected. */
 function describe({ key, name }: DiscoveredItem): string {
-  return `${modelOf(guess(name))} (${key.slice(-4)})`;
+  return `${name ? modelOf(guess(name)) : 'Coyote'} (${key.slice(-4)})`;
 }

@@ -1,7 +1,7 @@
 {
   "id": "estim_2b",
   "name": "E-Stim Systems 2B",
-  "description": "Two-channel e-stim box, over its Digital Link cable. Not yet tried on a real one.",
+  "description": "Two-channel e-stim box, over its Digital Link cable.",
   "version": "0.1.0",
   "apiVersion": 1,
   "official": true,

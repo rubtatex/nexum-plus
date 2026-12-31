@@ -1,3 +1,4 @@
+import type { EventEmitter } from 'node:events';
 import { TransportError, type SerialConnection, type SerialPortInfo } from '@nexumplus/sdk';
 import type { SerialHardware } from './hardware.ts';
 
@@ -19,6 +20,7 @@ export const systemSerial: SerialHardware = {
     await new Promise<void>((resolve, reject) => {
       port.open((error) => (error ? reject(toTransportError(error)) : resolve()));
     });
+    wakeOnReadiness(port);
     const closed = new Promise<Error | undefined>((resolve) => {
       port.once('close', (error: Error | null | undefined) =>
         resolve(error ? new TransportError('closed', `${path} disappeared`, { cause: error }) : undefined),
@@ -55,6 +57,19 @@ export const systemSerial: SerialHardware = {
     };
   },
 };
+
+/**
+ * On Linux, the library learns that bytes are there by a call Node does not know of, after which Node
+ * does not run what waits on a promise: the bytes stayed unread until the next timer or request, for
+ * seconds on a quiet server, and a box that had answered at once was taken for silent. An immediate is
+ * run by Node itself, and what waits runs with it.
+ */
+export function wakeOnReadiness(port: object): void {
+  const { poller } = (port as { port?: { poller?: Pick<EventEmitter, 'on'> } }).port ?? {};
+  if (!poller) return;
+  const wake = (): void => void setImmediate(() => {});
+  for (const event of ['readable', 'writable', 'disconnect']) poller.on(event, wake);
+}
 
 interface ListedPort {
   path: string;

@@ -66,6 +66,14 @@ describe('Setting up a Coyote', () => {
     expect((await core.discover('dglab_coyote')).map(({ name }) => name)).toEqual(['47L121000']);
   });
 
+  it('finds a 3.0 that announces no name, as a real one does, by the number of its maker', async () => {
+    const { core } = await start((bluetooth) =>
+      addCoyote3(bluetooth, { name: undefined, manufacturer: { id: 0x3765, data: new Uint8Array([0xd7, 0xdb]) } }),
+    );
+    expect(await core.discover('dglab_coyote')).toHaveLength(1);
+    expect(await configure(core)).toMatchObject({ type: 'created', entry: { record: { title: 'Coyote 3.0' } } });
+  });
+
   it('writes nothing before the entry exists, and refuses what is not one', async () => {
     const { core, coyote } = await start((bluetooth) => addCoyote3(bluetooth, { characteristics: [] }));
     expect(await configure(core)).toMatchObject({ type: 'aborted', reason: 'not_supported' });

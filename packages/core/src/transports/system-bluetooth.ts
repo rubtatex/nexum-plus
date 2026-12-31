@@ -21,40 +21,88 @@ const FORGET_AFTER_MS = 5 * 60_000;
 /** `withBindings` is what the package adds to its default instance, which is never started here. */
 type NobleModule = { default: Noble & { withBindings: () => Noble } };
 
-/** The adapter of this machine: the first one on Linux, reached without going through BlueZ. */
+/** What is reached inside the library: nothing public gives it. `_hci` only exists on Linux. */
+interface NobleInternals {
+  _bindings?: { _hci?: { _bound?: boolean; _socket?: { start: () => void } } };
+  _cleanupPeriperals?: (id?: string) => void;
+}
+
+export interface SystemBluetoothOptions {
+  /** Gives a new instance of the library. For tests. */
+  create?: () => Promise<Noble>;
+}
+
+/**
+ * The adapter of this machine: the first one on Linux, reached without going through BlueZ.
+ *
+ * One instance of the library serves until the process ends, and is never stopped. On Linux, its
+ * socket is read by a thread which closes it when it ends, while the object keeps its number: used
+ * or collected afterwards, it reads or closes whatever was opened under that number since. The
+ * server then waited for ever for a thread that was reading something else.
+ */
 export class SystemBluetooth implements BluetoothHardware {
+  readonly #create: () => Promise<Noble>;
+  /** Kept from the first start that reached an adapter. */
+  #adapter: Noble | undefined;
+  /** The adapter, between `start` and `stop`. */
   #noble: Noble | undefined;
   readonly #seen = new Map<string, { peripheral: Peripheral; at: number }>();
+  #onState: ((state: string) => void) | undefined;
   #onDiscover: ((peripheral: Peripheral) => void) | undefined;
+  readonly #onScanStop = (): void => this.#resumeScan();
   #restartTimer: NodeJS.Timeout | undefined;
 
+  constructor({ create = createNoble }: SystemBluetoothOptions = {}) {
+    this.#create = create;
+  }
+
   async start(onFailure: (error: Error) => void): Promise<void> {
-    let noble: Noble | undefined;
+    let noble = this.#adapter;
     try {
-      const module = (await import('@stoprocent/noble')) as unknown as NobleModule;
-      // A new one each time: once stopped, an instance cannot be started again.
-      noble = module.default.withBindings();
-      startBindings(noble);
+      if (!noble) {
+        noble = await this.#create();
+        startBindings(noble);
+        if (hasSocketThread(noble)) {
+          keepSocketThread(noble);
+          this.#adapter = noble;
+        }
+      }
+      // An adapter that is off is waited for by the kept instance, which says when it is back.
       await waitUntilOn(noble);
     } catch (error) {
-      stopBindings(noble);
+      // Without a thread, nothing reads its socket: it can be stopped and left to be collected.
+      if (noble && noble !== this.#adapter) discard(noble);
       if (error instanceof TransportError) throw error;
       throw new TransportError('adapter_unavailable', messageOf(error), { cause: error });
     }
     this.#noble = noble;
-    noble.on('stateChange', (state) => {
+    this.#onState = (state) => {
       if (state !== 'poweredOn') onFailure(new TransportError('adapter_unavailable', describeState(state)));
-    });
-    noble.on('scanStop', () => this.#resumeScan());
+    };
+    noble.on('stateChange', this.#onState);
+    noble.on('scanStop', this.#onScanStop);
   }
 
+  /** Leaves the adapter idle. The library stays, so that its socket is never closed under it. */
   async stop(): Promise<void> {
     clearTimeout(this.#restartTimer);
     const noble = this.#noble;
     this.#noble = undefined;
+    if (!noble) return;
+    if (this.#onState) noble.removeListener('stateChange', this.#onState);
+    this.#onState = undefined;
+    noble.removeListener('scanStop', this.#onScanStop);
+    const wasScanning = this.#onDiscover !== undefined;
+    if (this.#onDiscover) noble.removeListener('discover', this.#onDiscover);
     this.#onDiscover = undefined;
+    // Off, it would never say that it stopped.
+    if (wasScanning && noble.state === 'poweredOn') {
+      await within(OPERATION_TIMEOUT_MS, noble.stopScanningAsync()).catch(() => {});
+    }
     this.#seen.clear();
-    stopBindings(noble);
+    // The library keeps every device ever seen: without this, one that lasts would only grow.
+    (noble as unknown as NobleInternals)._cleanupPeriperals?.();
+    if (noble !== this.#adapter) discard(noble);
   }
 
   async startScan(onSeen: (device: BluetoothDevice) => void): Promise<void> {
@@ -112,8 +160,8 @@ export class SystemBluetooth implements BluetoothHardware {
   }
 
   #forgetOld(noble: Noble): void {
-    // The library keeps every device ever seen, and has no public way to forget one.
-    const { _cleanupPeriperals: forget } = noble as unknown as { _cleanupPeriperals?: (id: string) => void };
+    // The library has no public way to forget one.
+    const { _cleanupPeriperals: forget } = noble as unknown as NobleInternals;
     for (const [id, { peripheral, at }] of this.#seen) {
       if (peripheral.state !== 'disconnected' || performance.now() - at < FORGET_AFTER_MS) continue;
       this.#seen.delete(id);
@@ -149,8 +197,8 @@ class NobleConnection implements BluetoothConnection {
       for (const native of service.characteristics ?? []) {
         const { properties } = native;
         const described = {
-          service: toUuid(service.uuid),
-          uuid: toUuid(native.uuid),
+          service: fromLibrary(service.uuid),
+          uuid: fromLibrary(native.uuid),
           canRead: properties.includes('read'),
           canWrite: properties.includes('write'),
           canWriteWithoutResponse: properties.includes('writeWithoutResponse'),
@@ -272,15 +320,32 @@ function startBindings(noble: Noble): void {
   }
 }
 
-function stopBindings(noble: Noble | undefined): void {
-  if (!noble) return;
-  noble.removeAllListeners('stateChange');
-  noble.removeAllListeners('scanStop');
-  noble.removeAllListeners('discover');
+async function createNoble(): Promise<Noble> {
+  const module = (await import('@stoprocent/noble')) as unknown as NobleModule;
+  return module.default.withBindings();
+}
+
+/** On Linux, the thread only exists once the socket is bound to an adapter. Elsewhere there is none to protect, and one instance is kept all the same. */
+function hasSocketThread(noble: Noble): boolean {
+  const hci = (noble as unknown as NobleInternals)._bindings?._hci;
+  return hci === undefined || hci._bound === true;
+}
+
+/**
+ * When an adapter comes back on, the library starts its socket again: the thread ends, closes the
+ * socket, and a new one reads the number it had. The first thread is enough: it never has to end.
+ */
+function keepSocketThread(noble: Noble): void {
+  const socket = (noble as unknown as NobleInternals)._bindings?._hci?._socket;
+  if (socket) socket.start = () => {};
+}
+
+/** Only for an instance whose socket was never read. */
+function discard(noble: Noble): void {
   try {
     noble.stop();
   } catch {
-    // It was not started, or its adapter is gone.
+    // It was not started.
   }
 }
 
@@ -332,7 +397,7 @@ export function toDevice({ id, advertisement, rssi, connectable }: Peripheral): 
   return {
     id,
     ...(name && { name }),
-    services: (serviceUuids ?? []).map(toUuid),
+    services: (serviceUuids ?? []).map(fromLibrary),
     // The first two bytes are the number of the company.
     ...(manufacturerData?.length >= 2 && {
       manufacturer: { id: manufacturerData.readUInt16LE(0), data: manufacturerData.subarray(2) },
@@ -340,6 +405,11 @@ export function toDevice({ id, advertisement, rssi, connectable }: Peripheral): 
     rssi,
     isConnectable: connectable,
   };
+}
+
+/** The library drops the leading zeros of a short uuid: 0x0009 comes as "9", which is none. */
+export function fromLibrary(uuid: string): string {
+  return toUuid(uuid.padStart(uuid.length > 4 ? 8 : 4, '0'));
 }
 
 function notSupported(characteristic: string): TransportError {

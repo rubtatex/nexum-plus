@@ -1,9 +1,10 @@
 {
   "DG-LAB Coyote": "DG-LAB Coyote",
-  "Coyote 2.0 and 3.0 two-channel e-stim boxes, over Bluetooth. Not tried on a device yet.": "Zweikanal-Elektrostimulationsgeräte Coyote 2.0 und 3.0, über Bluetooth. Noch nicht an einem Gerät erprobt.",
+  "Coyote 2.0 and 3.0 two-channel e-stim boxes, over Bluetooth. The 2.0 is not tried on a device yet.": "Zweikanal-Elektrostimulationsgeräte Coyote 2.0 und 3.0, über Bluetooth. Der 2.0 ist noch nicht an einem Gerät erprobt.",
 
   "Connect the Coyote 2.0 ({id})": "Coyote 2.0 ({id}) verbinden",
   "Connect the Coyote 3.0 ({id})": "Coyote 3.0 ({id}) verbinden",
+  "Connect the Coyote ({id})": "Coyote ({id}) verbinden",
   "Turn on the Coyote": "Coyote einschalten",
   "No Coyote found": "Kein Coyote gefunden",
   "Which Coyote?": "Welcher Coyote?",
