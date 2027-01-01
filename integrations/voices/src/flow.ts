@@ -1,9 +1,8 @@
 import type { ConfigFlow, FlowContext, FlowResult, FormError, FormValues, Option } from '@nexumplus/sdk';
-import { findEspeak, findPlayer, MissingError, prepareEngine } from './engines.ts';
+import { findEspeak, MissingError, prepareEngine } from './engines.ts';
 import {
   isLanguage,
   isModelName,
-  isOutput,
   isPiperName,
   RATE,
   serializeEntry,
@@ -18,13 +17,12 @@ const TRIAL_TIMEOUT_MS = 45_000;
 const TRIAL_TEXT = 'Nexum\n';
 const MAX_OPTIONS = 256;
 
-/** The engine and where it is heard, then the voice, which is tried without a sound. */
+/** The engine, then the voice, which is tried without a sound. */
 export class VoiceFlow implements ConfigFlow {
   readonly #context: FlowContext;
   readonly #system: System;
-  #outputs: Option[] = [];
   #languages: Option[] = [];
-  #chosen = { name: 'Voice', output: 'default', engine: 'piper' };
+  #chosen = { name: 'Voice', engine: 'piper' };
   #piper: { program: string | undefined; model: string | undefined } = { program: undefined, model: undefined };
 
   constructor(context: FlowContext, system: System) {
@@ -36,13 +34,6 @@ export class VoiceFlow implements ConfigFlow {
     if (this.#system.platform !== 'linux') {
       return { type: 'abort', reason: 'not_supported', message: 'No supported speech engine on this system: Linux is needed' };
     }
-    try {
-      const listed = await this.#run(await findPlayer(this.#system), ['-L']);
-      this.#outputs = parseOutputs(listed?.text ?? '');
-    } catch (error) {
-      if (!(error instanceof MissingError)) throw error;
-      return { type: 'abort', reason: 'no_player', message: 'aplay was not found on the server' };
-    }
     this.#piper.program = await findProgram(this.#system, 'piper');
     return this.#engineStep();
   }
@@ -51,8 +42,8 @@ export class VoiceFlow implements ConfigFlow {
     if (step === 'piper') return this.#tryPiper(String(values.program).trim(), String(values.model).trim());
     if (step === 'espeak') return this.#finish({ engine: 'espeak', language: String(values.language) });
 
-    const { name, output, engine } = values;
-    this.#chosen = { name: String(name).trim(), output: String(output), engine: String(engine) };
+    const { name, engine } = values;
+    this.#chosen = { name: String(name).trim(), engine: String(engine) };
     if (engine === 'piper') return this.#piperStep();
     try {
       const listed = await this.#run(await findEspeak(this.#system), ['--voices']);
@@ -75,11 +66,11 @@ export class VoiceFlow implements ConfigFlow {
 
   /** Makes the engine speak to nobody. */
   async #finish(voice: VoiceEntry['voice']): Promise<FlowResult> {
-    const { name, output } = this.#chosen;
+    const { name } = this.#chosen;
     const settings = { volume: VOLUME.default, rate: RATE.default };
     const again = (errors: FormError[]) => (voice.engine === 'piper' ? this.#piperStep(errors) : this.#espeakStep(errors));
     try {
-      const engine = await prepareEngine(this.#system, { voice, output });
+      const engine = await prepareEngine(this.#system, voice);
       const heard = await this.#run(engine.program, engine.args(settings), TRIAL_TEXT);
       // More than the header of a file without sound.
       if (!heard || heard.size <= 44) return again([{ code: 'failed', message: 'The engine could not speak with this voice' }]);
@@ -87,7 +78,7 @@ export class VoiceFlow implements ConfigFlow {
       if (!(error instanceof MissingError)) throw error;
       return again([explain(error)]);
     }
-    return { type: 'create', title: name, data: serializeEntry({ name, voice, output, ...settings }) };
+    return { type: 'create', title: name, data: serializeEntry({ name, voice, ...settings }) };
   }
 
   #run(program: string, args: string[], input?: string) {
@@ -100,7 +91,7 @@ export class VoiceFlow implements ConfigFlow {
   }
 
   #engineStep(errors: FormError[] = []): FlowResult {
-    const { name, output, engine } = this.#chosen;
+    const { name, engine } = this.#chosen;
     return {
       type: 'form',
       step: 'engine',
@@ -116,13 +107,6 @@ export class VoiceFlow implements ConfigFlow {
             { value: 'piper', label: 'Piper (natural)' },
             { value: 'espeak', label: 'eSpeak NG (light)' },
           ],
-        },
-        {
-          key: 'output',
-          label: 'Audio output',
-          type: 'choice',
-          default: output,
-          options: [{ value: 'default', label: 'Default output' }, ...this.#outputs],
         },
       ],
       errors,
@@ -156,8 +140,6 @@ export class VoiceFlow implements ConfigFlow {
 
 function explain({ part }: MissingError): FormError {
   switch (part) {
-    case 'player':
-      return { code: 'no_player', message: 'aplay was not found on the server' };
     case 'program':
       return { field: 'program', code: 'not_found', message: 'Piper was not found at this path' };
     case 'model':
@@ -165,19 +147,6 @@ function explain({ part }: MissingError): FormError {
     case 'config':
       return { field: 'model', code: 'no_config', message: 'The .onnx.json file of the voice is missing or unreadable' };
   }
-}
-
-/** `aplay -L`: each name, then what it is on indented lines. Those that convert the sound suit any voice. */
-export function parseOutputs(text: string): Option[] {
-  const lines = text.split(/\r?\n/);
-  return lines
-    .flatMap((value, index): Option[] => {
-      if (!value.startsWith('plughw:') || !isOutput(value)) return [];
-      const next = lines[index + 1] ?? '';
-      const label = /^\s+\S/.test(next) ? next.trim() : value;
-      return [{ value, label: label.slice(0, 128) }];
-    })
-    .slice(0, MAX_OPTIONS - 1);
 }
 
 /** `espeak-ng --voices`: priority, language, age and gender, name, file, other languages. */

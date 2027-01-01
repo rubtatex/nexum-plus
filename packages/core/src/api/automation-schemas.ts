@@ -58,6 +58,9 @@ export const AutomationSchema = Type.Object({
   revision: Type.String({ description: 'Changes each time the content is saved, whatever it says' }),
   savedAt: Type.String({ format: 'date-time' }),
   triggers: Type.Integer({ description: 'How many things start it by themselves' }),
+  startLabel: nullable(Type.String(), 'The text its author chose for the button that starts it; null: the usual one'),
+  blueprint: nullable(Type.String(), 'Id of the blueprint it was made from: its content then holds only what was put in the inputs'),
+  blueprints: Type.Array(Type.String(), { description: 'Ids of all the blueprints it uses, those of some of its actions included' }),
   drives: Type.Array(
     Type.Object({
       ...DriveSchema.properties,
@@ -83,6 +86,8 @@ export const AutomationDetailsSchema = Type.Object({
   content: nullable(Content, `${contentDescription}. Null likewise, or when the text can no longer be read`),
   problems: nullable(Type.Array(ProblemSchema), 'What is wrong at the moment, with the devices and the rights as they are. Null likewise'),
 });
+
+export const DetachBody = Type.Object({ revision: Revision }, strict);
 
 export const AutomationParams = Type.Object({ id: Id }, strict);
 

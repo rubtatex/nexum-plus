@@ -26,6 +26,7 @@ const LEVEL: Capability = {
   step: 1,
 };
 const LOCK: Capability = { key: 'lock', name: 'Lock', kind: 'toggle', role: 'lock', sensitivity: 'critical', safeValue: false };
+const REPAIR: Capability = { key: 'repair', name: 'Repair', kind: 'action', role: 'other', sensitivity: 'none', safeValue: null, isPersonOnly: true };
 
 describe('sharing', () => {
   it('keeps every part that is the same, and copies the rest', () => {
@@ -262,7 +263,7 @@ describe('the commands of a custom card', () => {
     const scope = effectScope();
     const command = scope.run(() =>
       useCardCommands({
-        capability: (key) => [LEVEL, LOCK].find((capability) => capability.key === key),
+        capability: (key) => [LEVEL, LOCK, REPAIR].find((capability) => capability.key === key),
         blocked: () => blocked.value,
         value: (key) => values[key] ?? null,
         maxRise: () => null,
@@ -307,6 +308,17 @@ describe('the commands of a custom card', () => {
     await first;
     expect(await second).toBe('cancelled');
     expect(send.mock.calls.map(([, value]) => value)).toEqual([10]);
+  });
+
+  it('are asked first on what only a person may do, however harmless', async () => {
+    const { command, send, confirm, answers } = start();
+    const wanted = command({ capability: 'repair' });
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(REPAIR, null);
+    expect(send).not.toHaveBeenCalled();
+    answers[0]!(true);
+    await wanted;
+    expect(send).toHaveBeenCalledExactlyOnceWith('repair', null, undefined);
   });
 
   it('are asked first on something critical', async () => {

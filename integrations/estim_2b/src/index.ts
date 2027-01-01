@@ -37,7 +37,7 @@ export default defineIntegration({
       },
       onError: (error) => log.warn({ err: error }, '2B unreachable'),
     });
-    // Outputs are already at zero.
+    // Outputs are already at zero: the server calls `stop` first.
     return () => box.disconnect();
   },
 });

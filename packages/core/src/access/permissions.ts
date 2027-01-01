@@ -36,6 +36,22 @@ export const SESSION_PERMISSIONS: ReadonlySet<Permission> = new Set([
   'history.manage',
 ]);
 
+/**
+ * What an access token is for, chosen when it is made and for good: `api` for the REST API and the WebSocket, `mcp` for the
+ * MCP endpoint. Each is refused where the other goes.
+ */
+export const TOKEN_KINDS = ['api', 'mcp'] as const;
+export type TokenKind = (typeof TOKEN_KINDS)[number];
+
+/** All an MCP token can hold: what the MCP tools ask for. Releasing the general stop is not among them. */
+export const MCP_PERMISSIONS: ReadonlySet<Permission> = new Set([
+  'devices.view',
+  'devices.control',
+  'safety.stop',
+  'automations.start',
+  'history.view',
+]);
+
 export function isPermission(value: string): value is Permission {
   return (PERMISSIONS as readonly string[]).includes(value);
 }

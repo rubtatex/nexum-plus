@@ -11,11 +11,15 @@ export const HOST_NAME = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
 export interface KnownHosts {
   /** The name a `Host` header designates, lower case and without port; undefined when it is unreadable. */
   nameOf(header: string | undefined): string | undefined;
-  /** True for an IP address, this machine's own names, and the names given in the configuration. */
+  /** True for an IP address, this machine's own names, those given in the configuration, and the one held on the network. */
   accepts(name: string): boolean;
 }
 
-export function createKnownHosts(extraNames: readonly string[] = []): KnownHosts {
+/**
+ * `getNetworkName` gives the name the server answers for over mDNS, which may change. Only the one it holds: any other,
+ * even `nexum-2.local`, may lead to another machine.
+ */
+export function createKnownHosts(extraNames: readonly string[] = [], getNetworkName: () => string | undefined = () => undefined): KnownHosts {
   const machine = hostname().toLowerCase();
   const names = new Set(['localhost', machine, `${machine}.local`, ...extraNames.map((name) => name.toLowerCase())]);
   return {
@@ -24,6 +28,6 @@ export function createKnownHosts(extraNames: readonly string[] = []): KnownHosts
       // Also lowers the case, drops the port and keeps the brackets of an IPv6 address.
       return URL.parse(`http://${header}`)?.hostname.replace(/\.$/, '') || undefined;
     },
-    accepts: (name) => names.has(name) || isIP(name.replace(/^\[(.*)\]$/, '$1')) !== 0,
+    accepts: (name) => names.has(name) || name === getNetworkName() || isIP(name.replace(/^\[(.*)\]$/, '$1')) !== 0,
   };
 }

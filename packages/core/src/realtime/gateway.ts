@@ -1,9 +1,10 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { WebSocket } from 'ws';
-import type { Accounts, Auth } from '../access/accounts.ts';
+import { requireTokenKind, type Accounts, type Auth } from '../access/accounts.ts';
 import type { Permission } from '../access/permissions.ts';
 import { ApiError } from '../api/errors.ts';
 import { toIdentity } from '../api/serialize.ts';
+import type { AudioClients, Listener } from '../audio/clients.ts';
 import type { Automations } from '../automations/automations.ts';
 import type { Dashboards } from '../dashboards/dashboards.ts';
 import type { Commands } from '../devices/commands.ts';
@@ -32,6 +33,7 @@ export interface GatewayOptions {
   automations: Automations;
   commands: Commands;
   generalStop: GeneralStop;
+  audioClients: AudioClients;
   log: FastifyBaseLogger;
   /** How long a client may stay connected without authenticating. */
   authTimeoutMs?: number;
@@ -45,6 +47,8 @@ interface Connection {
   auth: Auth | undefined;
   /** The topics of its own it is subscribed to, by name. */
   readonly personal: Map<string, PersonalTopic>;
+  /** Present while sound is on there. */
+  listener: Listener | undefined;
   authTimer: NodeJS.Timeout | undefined;
   isAlive: boolean;
 }
@@ -56,6 +60,7 @@ export class RealtimeGateway {
   readonly #personalTopics: ReadonlyMap<string, PersonalTopicDefinition>;
   readonly #commands: Commands;
   readonly #generalStop: GeneralStop;
+  readonly #audioClients: AudioClients;
   readonly #log: FastifyBaseLogger;
   readonly #authTimeoutMs: number;
   readonly #heartbeatMs: number;
@@ -69,6 +74,7 @@ export class RealtimeGateway {
     this.#personalTopics = new Map(personal.map((definition) => [definition.name, definition]));
     this.#commands = options.commands;
     this.#generalStop = options.generalStop;
+    this.#audioClients = options.audioClients;
     this.#log = options.log;
     this.#authTimeoutMs = options.authTimeoutMs ?? 5_000;
     this.#heartbeatMs = options.heartbeatMs ?? 30_000;
@@ -96,6 +102,7 @@ export class RealtimeGateway {
       subscriptions: new Map(),
       auth,
       personal: new Map(),
+      listener: undefined,
       authTimer: undefined,
       isAlive: true,
     };
@@ -179,10 +186,41 @@ export class RealtimeGateway {
       case 'release':
         void this.#answer(connection, message.id, async () => ({ safety: this.#generalStop.release(auth) }));
         break;
+      case 'audio_on':
+        void this.#answer(connection, message.id, async () => ({ audio: this.#listen(connection, auth, message) }));
+        break;
+      case 'audio_off':
+        this.#stopListening(connection);
+        this.#succeed(connection, message.id);
+        break;
+      case 'audio_report':
+        connection.listener?.report(message.stream, message.state, message.reason ?? 'failed');
+        this.#succeed(connection, message.id);
+        break;
       case 'ping':
         this.#succeed(connection, message.id);
         break;
     }
+  }
+
+  #listen(connection: Connection, auth: Auth, { client, name, ready }: ClientMessage & { type: 'audio_on' }): { client: string; name: string } {
+    if (connection.listener?.client === client) {
+      connection.listener.setReady(ready);
+      return { client, name: this.#audioClients.get(client).name };
+    }
+    this.#stopListening(connection);
+    const entered = this.#audioClients.enter(auth, { client, name, isReady: ready }, (sent) => {
+      // Forgotten by someone: it may come back as another one.
+      if (sent.type === 'audio_off') connection.listener = undefined;
+      this.#send(connection, sent);
+    });
+    connection.listener = entered;
+    return { client, name: entered.name };
+  }
+
+  #stopListening(connection: Connection): void {
+    connection.listener?.leave();
+    connection.listener = undefined;
   }
 
   #authenticate(connection: Connection, message: ClientMessage & { type: 'auth' }): void {
@@ -191,8 +229,10 @@ export class RealtimeGateway {
       return;
     }
     try {
-      connection.auth = this.#accounts.authenticateToken(message.token);
-      if (!connection.auth) throw new ApiError(401, 'invalid_token', 'Unknown or revoked access token');
+      const auth = this.#accounts.authenticateToken(message.token);
+      if (!auth) throw new ApiError(401, 'invalid_token', 'Unknown or revoked access token');
+      requireTokenKind(auth, 'api');
+      connection.auth = auth;
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       this.#sendError(connection, message.id, error.toJSON());
@@ -304,6 +344,7 @@ export class RealtimeGateway {
     for (const unsubscribe of connection.subscriptions.values()) unsubscribe();
     connection.subscriptions.clear();
     connection.personal.clear();
+    this.#stopListening(connection);
     if (this.#connections.size === 0) {
       clearInterval(this.#heartbeat);
       this.#heartbeat = undefined;
@@ -314,7 +355,7 @@ export class RealtimeGateway {
   async #answer(
     connection: Connection,
     id: MessageId | undefined,
-    work: () => Promise<Pick<ServerMessage & { type: 'result'; ok: true }, 'command' | 'pattern' | 'safety'>>,
+    work: () => Promise<Pick<ServerMessage & { type: 'result'; ok: true }, 'command' | 'pattern' | 'safety' | 'audio'>>,
   ): Promise<void> {
     try {
       this.#succeed(connection, id, await work());

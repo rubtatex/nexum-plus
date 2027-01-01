@@ -82,6 +82,14 @@ async function mount({ automation = {}, listed = {}, state = { running: false } 
 }
 
 describe('the card of an automation', () => {
+  it('has the text its author chose on its button', async () => {
+    const { button, press, begin } = await mount({ listed: { 'one.startLabel': 'Good evening' } });
+    expect(button('Start')).toEqual([]);
+    expect(button('Good evening')[0]!.getAttribute('aria-label')).toBe('Good evening, Evening');
+    await press(button('Good evening')[0]);
+    expect(begin).toHaveBeenCalledExactlyOnceWith('one', { revision: 'r1' });
+  });
+
   it('starts at once when nothing critical moves', async () => {
     const { button, press, begin } = await mount();
     await press(button('Start')[0]);

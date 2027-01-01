@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n';
 import { icons } from '../brand/icons.ts';
 import { useThemeChoice } from '../composables/theme.ts';
+import { useSoundStore } from '../stores/sound.ts';
 import CountMark from './CountMark.vue';
 import LanguageItems from './LanguageItems.vue';
 
@@ -11,6 +12,7 @@ const emit = defineEmits<{ signOut: [] }>();
 
 const { t } = useI18n();
 const { isDark, toggle } = useThemeChoice();
+const sound = useSoundStore();
 </script>
 
 <template>
@@ -30,6 +32,17 @@ const { isDark, toggle } = useThemeChoice();
         <v-divider class="my-2" />
       </template>
       <v-list-item :to="{ name: 'account' }" :prepend-icon="icons.account" :title="t('nav.account')" />
+      <!-- Stays open, to show what became of it. The switch only shows: the whole line is the control. -->
+      <v-list-item
+        :prepend-icon="sound.isOn ? icons.audio : icons.silent"
+        :title="t('audio.sound')"
+        :subtitle="sound.name"
+        role="menuitemcheckbox"
+        :aria-checked="sound.isOn"
+        @click.stop="sound.set(!sound.isOn)"
+      >
+        <template #append><v-switch :model-value="sound.isOn" color="primary" class="ms-3 flex-grow-0" hide-details inert /></template>
+      </v-list-item>
       <v-list-item
         :prepend-icon="isDark ? icons.toLight : icons.toDark"
         :title="isDark ? t('preferences.useLight') : t('preferences.useDark')"

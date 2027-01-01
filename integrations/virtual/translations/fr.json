@@ -31,6 +31,7 @@
   "Reachable": "Joignable",
   "Acknowledges commands": "Confirme les commandes",
   "Turn a knob on the box": "Tourner un bouton du boîtier",
+  "Change the battery": "Changer la batterie",
 
   "Refuses commands": "Refuse les commandes",
   "The virtual box refuses every command": "Le boîtier virtuel refuse toute commande",
@@ -40,5 +41,12 @@
   "Box": "Boîtier",
   "Nothing here is real": "Rien ici n’est réel",
   "Unreachable": "Injoignable",
-  "Not allowed": "Non autorisé"
+  "Not allowed": "Non autorisé",
+
+  "Speaker": "Haut-parleur",
+  "Silent": "Silencieux",
+  "Playing": "En lecture",
+  "Sounds heard": "Sons entendus",
+  "Length of the last sound": "Durée du dernier son",
+  "Virtual speaker": "Haut-parleur virtuel"
 }

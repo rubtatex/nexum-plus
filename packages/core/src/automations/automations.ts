@@ -5,6 +5,7 @@ import { intersect, isWithin } from '../access/restrictions.ts';
 import { ApiError, type Problem } from '../api/errors.ts';
 import { AUTOMATION_LIMITS as LIMITS } from '../api/limits.ts';
 import type { Automation, AutomationCheck, AutomationDetails } from '../api/types.ts';
+import { checkChosen, expand, type Expanded, type FindBlueprint } from '../blueprints/expand.ts';
 import type { AcceptedCommand, Commands } from '../devices/commands.ts';
 import { firstFreeId, toReadableId } from '../devices/ids.ts';
 import { findKnownDevice } from '../devices/known.ts';
@@ -13,15 +14,15 @@ import type { GeneralStop } from '../safety/general-stop.ts';
 import type { StateStore } from '../state/state-store.ts';
 import type { TopicState } from '../state/topic-state.ts';
 import type { AutomationOwner, AutomationRecord, Storage } from '../storage/storage.ts';
-import { checkContent, type CheckContext, type Checked } from './check.ts';
+import { checkContent, needingPerson, type CheckContext, type Checked } from './check.ts';
 import { evaluate } from './conditions.ts';
-import { isScript, type AutomationContent } from './content.ts';
+import { buttonOf, isLinked, isScript, type AutomationContent } from './content.ts';
 import { LiveValues } from './live-values.ts';
 import { Run, type Holder, type RunResult } from './run.ts';
 import { readText, withoutPlace, writeText, type ReadText } from './text.ts';
 import { Timeline, type LogLine } from './timeline.ts';
 import { Triggers } from './triggers.ts';
-import { validateContent } from './validate.ts';
+import { validateContent, type Finding } from './validate.ts';
 
 export const automationTopic = (id: string) => `automation/${id}`;
 
@@ -40,6 +41,7 @@ export interface AutomationChanges {
 
 export interface AutomationsOptions {
   storage: Storage;
+  blueprints: FindBlueprint;
   accounts: Accounts;
   devices: DeviceRegistry;
   commands: Commands;
@@ -62,6 +64,8 @@ const REFUSALS: Record<StartRefusal, [status: number, message: string]> = {
 interface Entry {
   record: AutomationRecord;
   read: ReadText;
+  /** What it says once its blueprints have given their part: this is what is checked and run. */
+  expanded: Expanded;
   timeline: Timeline;
   run: Run | undefined;
   startedAt: number;
@@ -188,6 +192,28 @@ export class Automations {
     return [...this.#entries.values()].map((entry) => this.#show(entry, auth));
   }
 
+  /** Those that use a blueprint, as a whole or for some of their actions. */
+  usersOf(blueprint: string): { id: string; name: string; running: boolean; tokenName: string | null; ownerId: string }[] {
+    return this.#using(blueprint).map(({ record: { id, name, owner }, run }) => ({
+      id,
+      name,
+      running: run !== undefined,
+      ownerId: owner.userId,
+      tokenName: owner.tokenName,
+    }));
+  }
+
+  /** What each automation that uses a blueprint would be told, were it of the caller with that blueprint. */
+  tryBlueprint(auth: Auth, blueprint: string, find: FindBlueprint): Map<string, Problem[]> {
+    return new Map(
+      this.#using(blueprint).map(({ record: { id }, read }) => {
+        const { content } = read;
+        const problems = content ? this.#check(expand(content, find), auth, id).findings.map(read.locate) : read.problems;
+        return [id, problems];
+      }),
+    );
+  }
+
   get(auth: Auth, id: string): AutomationDetails {
     const entry = this.#require(id);
     const isManager = auth.permissions.has('automations.manage');
@@ -206,7 +232,7 @@ export class Automations {
     for (const [order, entry] of [...this.#entries.values()].entries()) {
       const { id, name, icon, enabled } = entry.record;
       const kind = kindOf(entry);
-      const values = { name, icon, order, kind, enabled, running: entry.run !== undefined, revision: revisionOf(entry.record) };
+      const values = { name, icon, order, kind, enabled, running: entry.run !== undefined, revision: revisionOf(entry.record), startLabel: labelOf(entry) };
       for (const [key, value] of Object.entries(values)) state[`${id}.${key}`] = value;
       state[`${id}.startRefusal`] = this.#refusalFor(auth, entry);
     }
@@ -232,7 +258,7 @@ export class Automations {
   check(auth: Auth, sent: SentContent, of?: string, base?: string): AutomationCheck {
     const previous = of === undefined ? undefined : this.#require(of);
     const { read, text } = this.#read(sent, base ?? previous?.record.text);
-    const checked = read.content && this.#check(read.content, auth, of);
+    const checked = read.content && this.#check(expand(read.content, this.#options.blueprints), auth, of);
     const problems = [...read.problems, ...(checked?.findings ?? []).map(read.locate)];
     return {
       valid: !problems.some(({ severity }) => severity === 'error'),
@@ -268,10 +294,73 @@ export class Automations {
     const savedAt = Math.max(Date.now(), entry.record.savedAt + 1);
     this.#store(entry, { ...entry.record, text, owner: ownerOf(auth), savedAt });
     this.#stop(entry, { by: { kind: 'person', who: ownerOf(auth) }, code: 'content_saved' });
-    entry.read = readText(text);
-    this.#arm(entry);
+    this.#reread(entry);
     this.#refresh();
     return this.get(auth, id);
+  }
+
+  /**
+   * Another text of a blueprint is another content of everything that uses it: whoever asks becomes the owner of all of them, and what
+   * they were doing ends. One that is no longer right is kept, and does not start. `store` writes the blueprint, `take` puts it in use.
+   */
+  changeBlueprint(auth: Auth, blueprint: string, store: () => void, take: () => void): void {
+    const owner = ownerOf(auth);
+    const changed = this.#using(blueprint).map((entry) => ({ entry, record: { ...entry.record, owner, savedAt: Math.max(Date.now(), entry.record.savedAt + 1) } }));
+    this.#options.storage.transaction(() => {
+      store();
+      for (const { record } of changed) this.#options.storage.automations.update(record);
+    });
+    take();
+    for (const { entry, record } of changed) {
+      entry.record = record;
+      this.#checks.delete(record.id);
+    }
+    for (const { entry } of changed) this.#stop(entry, { by: { kind: 'person', who: owner }, code: 'content_saved' });
+    for (const { entry } of changed) this.#reread(entry);
+    this.#refresh();
+  }
+
+  /** Puts what its blueprints say in its own text, for good. It is a save like any other. */
+  detach(auth: Auth, id: string, revision: string): AutomationDetails {
+    const entry = this.#require(id);
+    if (entry.expanded.blueprints.size === 0) throw new ApiError(409, 'not_linked', 'This automation uses no blueprint');
+    this.#requireRevision(entry, revision);
+    return this.setContent(auth, id, revision, { text: this.#detached(entry) });
+  }
+
+  /** The same for all that use one blueprint, or for none: the first that cannot be saved stops everything before it starts. */
+  detachFrom(auth: Auth, blueprint: string): void {
+    const texts = this.#using(blueprint).map((entry) => {
+      const text = this.#detached(entry, blueprint);
+      try {
+        this.#accept(auth, { text }, entry);
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        throw new ApiError(409, 'cannot_detach', `"${entry.record.name}" cannot be detached: ${error.message}`);
+      }
+      return { entry, text };
+    });
+    for (const { entry, text } of texts) this.setContent(auth, entry.record.id, revisionOf(entry.record), { text });
+  }
+
+  #detached({ record, read, expanded }: Entry, only?: string): string {
+    const { content, findings } = only === undefined ? expanded : expand(read.content!, this.#options.blueprints, only);
+    if (!content) throw new ApiError(409, 'cannot_detach', `"${record.name}" cannot be detached: ${findings[0]?.message ?? 'it cannot be read'}`);
+    return writeText(content, isLinked(read.content!) ? undefined : record.text);
+  }
+
+  #using(blueprint: string): Entry[] {
+    return [...this.#entries.values()].filter(({ expanded }) => expanded.blueprints.has(blueprint));
+  }
+
+  #reread(entry: Entry): void {
+    entry.read = readText(entry.record.text);
+    entry.expanded = this.#expand(entry.read);
+    this.#arm(entry);
+  }
+
+  #expand({ content }: ReadText): Expanded {
+    return content ? expand(content, this.#options.blueprints) : { content: undefined, findings: [], placeOf: (path) => path, chosen: [], blueprints: new Set() };
   }
 
   /**
@@ -340,7 +429,7 @@ export class Automations {
 
   #fire(id: string, index: number): void {
     const entry = this.#entries.get(id);
-    const content = entry?.read.content;
+    const content = entry?.expanded.content;
     if (!entry || !content || this.#isClosed || this.#options.generalStop.state.active) return;
     const around = { read: this.#live.read, now: () => new Date() };
     if (!(content.conditions ?? []).every((condition) => evaluate(condition, around) === true)) return;
@@ -358,12 +447,12 @@ export class Automations {
     if (this.#isClosed) throw new ApiError(503, 'server_stopping', 'The server is stopping');
     this.#options.generalStop.requireRunning();
     const { record, read, timeline } = entry;
-    const { content } = read;
+    const { content, placeOf } = entry.expanded;
     const blocked = this.#blockOf(entry);
     if (blocked || !content) throw this.#refuseRun(entry, blocked ?? 'invalid_automation');
     const uses = this.#checkOf(entry);
     if (by.kind !== 'user') {
-      if (!content.allow_critical_unattended && [...uses.drives.values()].some(({ critical, leavesSafe }) => critical && leavesSafe)) {
+      if (needingPerson(content, uses).length > 0) {
         throw new ApiError(409, 'critical_unattended', 'It moves something critical: only a person may start it, as it is written');
       }
       if (performance.now() - entry.startedAt < LIMITS.shortestRestartMs) throw new ApiError(409, 'too_soon', 'It has just been started');
@@ -383,6 +472,7 @@ export class Automations {
     const run = new Run({
       automation: record.id,
       content,
+      placeOf,
       scriptLine: read.scriptLine,
       uses,
       timeline,
@@ -529,7 +619,7 @@ export class Automations {
     } catch {
       return 'owner_unavailable';
     }
-    return entry.read.content && !this.#checkOf(entry).findings.some(({ severity }) => severity === 'error') ? null : 'invalid_automation';
+    return entry.expanded.content && !this.#checkOf(entry).findings.some(({ severity }) => severity === 'error') ? null : 'invalid_automation';
   }
 
   /** Whether the caller could do themselves everything the owner may do with devices. */
@@ -571,8 +661,15 @@ export class Automations {
     return { read: readText(written), text: written };
   }
 
-  #check(content: AutomationContent, auth: Auth | undefined, self?: string): Checked {
-    return checkContent(content, this.#contextFor(auth, self));
+  /** What is found is told where it was written. */
+  #check(expanded: Expanded, auth: Auth | undefined, self?: string): Checked {
+    const context = this.#contextFor(auth, self);
+    const { content, placeOf } = expanded;
+    const checked: Checked = content ? checkContent(content, context) : { findings: [], drives: new Map(), watched: new Set<string>() };
+    const findings = [...expanded.findings, ...checkChosen(expanded, context.known), ...checked.findings.map((finding) => ({ ...finding, path: placeOf(finding.path) }))];
+    // An input that serves in ten places is wrong once.
+    const isFirst = ({ code, path }: Finding, index: number) => index === findings.findIndex((other) => other.code === code && other.path === path);
+    return { ...checked, findings: findings.filter(isFirst) };
   }
 
   #contextFor(auth: Auth | undefined, self?: string): CheckContext {
@@ -597,8 +694,7 @@ export class Automations {
     } catch {
       // Told apart.
     }
-    const { content } = entry.read;
-    const checked = content ? this.#check(content, auth, id) : { findings: [], drives: new Map(), watched: new Set<string>() };
+    const checked = this.#check(entry.expanded, auth, id);
     this.#checks.set(id, checked);
     return checked;
   }
@@ -610,7 +706,7 @@ export class Automations {
   // ---
 
   #show(entry: Entry, auth: Auth): Automation {
-    const { record, read } = entry;
+    const { record, read, expanded } = entry;
     const { id, name, icon, enabled, starters, owner, savedAt } = record;
     let isActive = true;
     try {
@@ -632,7 +728,10 @@ export class Automations {
       owner: { userId: owner.userId, name: owner.userName, token: owner.tokenName, status: isActive ? 'active' : 'unavailable' },
       revision: revisionOf(record),
       savedAt: new Date(savedAt).toISOString(),
-      triggers: read.content?.triggers?.length ?? 0,
+      triggers: expanded.content?.triggers?.filter((trigger) => !('button' in trigger)).length ?? 0,
+      startLabel: labelOf(entry),
+      blueprint: read.content && isLinked(read.content) ? read.content.blueprint : null,
+      blueprints: [...expanded.blueprints],
       drives,
       confirm: drives.filter(({ critical, leavesSafe }) => critical && leavesSafe).map(({ device, capability }) => ({ device, capability })),
       running: entry.run !== undefined,
@@ -643,7 +742,8 @@ export class Automations {
 
   #add(record: AutomationRecord): Entry {
     const topic = this.#options.state.define({ name: automationTopic(record.id), permission: 'devices.view' });
-    const entry: Entry = { record, read: readText(record.text), timeline: new Timeline(topic), run: undefined, startedAt: -Infinity, ending: undefined };
+    const read = readText(record.text);
+    const entry: Entry = { record, read, expanded: this.#expand(read), timeline: new Timeline(topic), run: undefined, startedAt: -Infinity, ending: undefined };
     this.#entries.set(record.id, entry);
     return entry;
   }
@@ -655,8 +755,8 @@ export class Automations {
   }
 
   /** From the present: what happened while it was not armed is no event. */
-  #arm({ record, read }: Entry): void {
-    const { triggers = [], conditions = [] } = read.content ?? {};
+  #arm({ record, expanded }: Entry): void {
+    const { triggers = [], conditions = [] } = expanded.content ?? {};
     if (!record.enabled || this.#isClosed) this.#triggers.disarm(record.id);
     // What it does is watched while it does it.
     else this.#triggers.arm(record.id, triggers, checkContent({ triggers, conditions, actions: [] }, this.#contextFor(undefined)).watched);
@@ -685,15 +785,17 @@ export class Automations {
 const kindOf = ({ read, record }: Entry): 'rules' | 'script' =>
   (read.content ? isScript(read.content) : /^script:/m.test(record.text)) ? 'script' : 'rules';
 
-function ownerOf({ user, credential, tokenName }: Auth): AutomationOwner {
+export function ownerOf({ user, credential, tokenName }: Auth): AutomationOwner {
   const isToken = credential.kind === 'token';
   return { userId: user.id, userName: user.displayName, tokenId: isToken ? credential.id : null, tokenName: isToken ? tokenName : null };
 }
 
+const labelOf = ({ expanded }: Entry): string | null => (expanded.content ? buttonOf(expanded.content) : null);
+
 const actorOf = ({ id, name, owner }: AutomationRecord): AutomationActor => ({ kind: 'automation', id, name, owner });
 
 /** Changes at each save of the content, even of the same text: the owner may not be the same. */
-function revisionOf({ text, savedAt }: AutomationRecord): string {
+export function revisionOf({ text, savedAt }: Pick<AutomationRecord, 'text' | 'savedAt'>): string {
   return createHash('sha256').update(`${savedAt} ${text}`).digest('base64url').slice(0, 22);
 }
 

@@ -9,7 +9,7 @@ import { hashSecret } from '../src/access/secrets.ts';
 import { MIGRATIONS } from '../src/storage/migrations.ts';
 import { migrate, openSqliteStorage } from '../src/storage/sqlite.ts';
 import { FakeBox, LEVEL, startWithBoxes } from './fake-integration.ts';
-import { browser, onboard, PASSWORD, signInAs, startTestServer, withToken, type TestServer } from './helpers.ts';
+import { API_PERMISSIONS, browser, onboard, PASSWORD, signInAs, startTestServer, withToken, type TestServer } from './helpers.ts';
 
 const TOMORROW = () => new Date(Date.now() + 86_400_000).toISOString();
 const NEXT_WEEK = () => new Date(Date.now() + 7 * 86_400_000).toISOString();
@@ -131,7 +131,7 @@ describe('managing accounts', () => {
 
   it('never touches an account that holds more, whose password would be a way in', async () => {
     const { send } = await someone('manager', ['users.manage', 'devices.view']);
-    await admin('POST', '/auth/tokens', { name: 'Mine' });
+    await admin('POST', '/auth/tokens', { kind: 'api', name: 'Mine', permissions: ['devices.view'] });
     const [token] = (await send('GET', `/users/${adminId}/tokens`)).body;
     for (const response of [
       await send('PATCH', `/users/${adminId}`, { password: 'now it is mine' }),
@@ -239,9 +239,9 @@ describe('access tokens', () => {
       { expiresAt: NEXT_WEEK() },
       { expiresAt: null },
     ]) {
-      expect(await owner.send('POST', '/auth/tokens', { name: 'x', ...more }), JSON.stringify(more)).toMatchObject(exceeds);
+      expect(await owner.send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['system.view'], ...more }), JSON.stringify(more)).toMatchObject(exceeds);
     }
-    const { body, status } = await owner.send('POST', '/auth/tokens', { name: 'Screen', permissions: ['system.view'] });
+    const { body, status } = await owner.send('POST', '/auth/tokens', { kind: 'api', name: 'Screen', permissions: ['system.view'] });
     expect(status).toBe(201);
     expect(body.accessToken).toMatchObject({
       permissions: ['system.view'],
@@ -265,7 +265,7 @@ describe('access tokens', () => {
 
   it('follow an owner who holds less, and do not follow one who holds more', async () => {
     const owner = await someone('owner', ['devices.view', 'system.view']);
-    const { body } = await owner.send('POST', '/auth/tokens', { name: 'Phone' });
+    const { body } = await owner.send('POST', '/auth/tokens', { kind: 'api', name: 'Phone', permissions: ['devices.view', 'system.view'] });
     const token = withToken(server, body.token);
     const permissions = async () => (await token('GET', '/auth/me')).body.permissions as string[];
     await admin('PATCH', `/roles/${owner.role}`, { permissions: ['devices.view'] });
@@ -285,7 +285,7 @@ describe('access tokens', () => {
   });
 
   it('cannot manage accounts, roles or tokens, whatever they carry', async () => {
-    const { body } = await admin('POST', '/auth/tokens', { name: 'All', permissions: [...PERMISSIONS] });
+    const { body } = await admin('POST', '/auth/tokens', { kind: 'api', name: 'All', permissions: [...PERMISSIONS] });
     const token = withToken(server, body.token);
     expect((await token('GET', '/auth/me')).body.permissions).not.toContain('users.manage');
     const self = `/auth/tokens/${body.accessToken.id}`;
@@ -300,7 +300,7 @@ describe('access tokens', () => {
       await token('POST', '/roles', { name: 'x', permissions: [] }),
       await token('PATCH', '/roles/viewer', { permissions: [...PERMISSIONS] }),
       await token('DELETE', '/roles/viewer'),
-      await token('POST', '/auth/tokens', { name: 'Child' }),
+      await token('POST', '/auth/tokens', { kind: 'api', name: 'Child', permissions: ['devices.view'] }),
       await token('PATCH', self, { expiresAt: null }),
       await token('DELETE', self),
       await token('PUT', '/auth/password', { currentPassword: PASSWORD, newPassword: 'now it is mine' }),
@@ -312,9 +312,35 @@ describe('access tokens', () => {
     expect((await token('GET', '/auth/me')).status).toBe(401);
   });
 
+  it('are not made without a kind and at least one permission', async () => {
+    for (const kind of ['api', 'mcp'] as const) {
+      for (const more of [{}, { permissions: [] }, { permissions: null }]) {
+        expect(await admin('POST', '/auth/tokens', { kind, name: 'x', ...more }), JSON.stringify({ kind, more })).toMatchObject(refused(400, 'invalid_request'));
+      }
+      const { auth } = server.accounts.openSession(server.accounts.getUser(adminId));
+      expect(() => server.accounts.createAccessToken(auth, { kind, name: 'x', permissions: [] })).toThrow('at least one permission');
+      const { body } = await admin('POST', '/auth/tokens', { kind, name: 'x', permissions: ['devices.view'] });
+      expect(body.accessToken).toMatchObject({ kind, permissions: ['devices.view'] });
+      const path = `/auth/tokens/${body.accessToken.id}`;
+      expect(await admin('PATCH', path, { permissions: [] })).toMatchObject(refused(400, 'invalid_request'));
+      expect(await admin('PATCH', path, { kind: kind === 'api' ? 'mcp' : 'api' })).toMatchObject(refused(400, 'invalid_request'));
+    }
+    for (const kind of [undefined, 'other']) {
+      expect(await admin('POST', '/auth/tokens', { kind, name: 'x', permissions: ['devices.view'] })).toMatchObject(refused(400, 'invalid_request'));
+    }
+    expect(((await admin('GET', '/auth/tokens')).body as { kind: string }[]).map(({ kind }) => kind).sort()).toEqual(['api', 'mcp']);
+  });
+
+  it('for the API release the general stop when they may', async () => {
+    await admin('POST', '/safety/stop');
+    const make = async (permissions: Permission[]) => withToken(server, (await admin('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions })).body.token);
+    expect(await (await make(['safety.stop']))('POST', '/safety/release')).toMatchObject(refused(403, 'forbidden'));
+    expect(await (await make(['safety.release']))('POST', '/safety/release')).toMatchObject({ status: 200, body: { active: false } });
+  });
+
   it('are listed and revoked by an administrator, without their secret', async () => {
     const { send, id } = await someone('owner', ['devices.view']);
-    const { body } = await send('POST', '/auth/tokens', { name: 'Phone' });
+    const { body } = await send('POST', '/auth/tokens', { kind: 'api', name: 'Phone', permissions: ['devices.view'] });
     const listed = await admin('GET', `/users/${id}/tokens`);
     expect(listed.body).toMatchObject([{ name: 'Phone', lastUsedAt: null }]);
     expect(JSON.stringify(listed.body)).not.toMatch(/nxt_|hash/i);
@@ -362,6 +388,28 @@ describe('a database made before roles could be created', () => {
     expect([...old.permissions].sort()).toEqual([...accounts.listRoles()[1]!.permissions].sort());
     accounts.close();
     storage.close();
+  });
+
+  it('makes its tokens API tokens, with the list of what their owner holds then', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON');
+    migrate(db, MIGRATIONS.filter(({ version }) => version <= 12));
+    db.exec(`
+      INSERT INTO users (id, username, display_name, role_id, password_hash, created_at) VALUES
+        ('u1', 'boss', 'Boss', 'admin', '', 1), ('u2', 'sam', 'Sam', 'viewer', '', 2);
+      INSERT INTO access_tokens (id, user_id, name, token_hash, created_at, permissions) VALUES
+        ('t1', 'u1', 'All', 'a', 3, NULL), ('t2', 'u2', 'Phone', 'b', 3, NULL), ('t3', 'u1', 'Some', 'c', 3, '["safety.release"]');
+    `);
+    migrate(db, MIGRATIONS);
+    const rows = db.prepare('SELECT kind, permissions FROM access_tokens ORDER BY id').all() as { kind: string; permissions: string }[];
+    expect(rows.map(({ kind }) => kind)).toEqual(['api', 'api', 'api']);
+    expect(rows.map(({ permissions }) => (JSON.parse(permissions) as string[]).sort())).toEqual([
+      [...API_PERMISSIONS].sort(),
+      ['devices.view', 'safety.stop', 'system.view'],
+      ['safety.release'],
+    ]);
+    expect(() => db.exec("UPDATE access_tokens SET kind = 'other'")).toThrow('CHECK');
+    db.close();
   });
 
   it('keeps the ceilings given before they could be dormant', () => {
@@ -426,7 +474,7 @@ describe('what an account is restricted to', () => {
     for (const own of [{ devices: null }, { devices: ['b'] }, { devices: ['a', 'b'] }, { ceilings: [] }, { ceilings: [ceiling('a', 21)] }]) {
       expect(await create(own), JSON.stringify(own)).toMatchObject(refused(403, 'exceeds_own_rights'));
       expect(await manager.send('PATCH', `/users/${manager.id}`, { restrictions: own })).toMatchObject(refused(403, 'exceeds_own_rights'));
-      expect(await manager.send('POST', '/auth/tokens', { name: 'x', restrictions: own })).toMatchObject(refused(403, 'exceeds_own_rights'));
+      expect(await manager.send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['users.manage'], restrictions: own })).toMatchObject(refused(403, 'exceeds_own_rights'));
     }
     expect((await create({ devices: [], ceilings: [] })).status).toBe(201);
   });
@@ -436,7 +484,7 @@ describe('what an account is restricted to', () => {
     const restrictions = { devices: ['a'], ceilings: [ceiling('a', 20)] };
     const guest = await someone('guest', ['devices.control', 'devices.view'], { restrictions });
     const free = await someone('free', ['devices.control', 'devices.view'], { restrictions: { ceilings: restrictions.ceilings } });
-    const { body } = await guest.send('POST', '/auth/tokens', { name: 'x' });
+    const { body } = await guest.send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['devices.view'] });
     expect((await admin('DELETE', `/entries/${entry.id}`)).status).toBe(204);
     const gone = { devices: [], maxSensitivity: null, ceilings: [{ ...ceiling('a', 20), dormant: true }] };
     expect((await guest.send('GET', '/auth/me')).body.restrictions).toEqual(gone);
@@ -459,7 +507,7 @@ describe('what an account is restricted to', () => {
     const box = boxes[0]!;
     const restrictions = { ceilings: [ceiling('a', 20), ceiling('b', 20)] };
     const guest = await someone('guest', ['devices.view', 'devices.control'], { restrictions });
-    const { body } = await guest.send('POST', '/auth/tokens', { name: 'x', restrictions: { ceilings: [ceiling('a', 5), ceiling('b', 20)] } });
+    const { body } = await guest.send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['devices.view', 'devices.control'], restrictions: { ceilings: [ceiling('a', 5), ceiling('b', 20)] } });
     const lose = () => box.handle.describe({ ...box.descriptor, capabilities: [{ ...LEVEL, key: 'other' }] });
     const restore = () => {
       box.handle.describe(box.descriptor);
@@ -531,7 +579,7 @@ describe('what an account is restricted to', () => {
     await admin('PATCH', '/integrations/fake', { enabled: false });
     expect((await guest.send('GET', '/auth/me')).body.restrictions.ceilings).toEqual([dormant(20, false)]);
     // Still checked against what is known of the device.
-    const token = await guest.send('POST', '/auth/tokens', { name: 'x', restrictions: { ceilings: [ceiling('a', 5)] } });
+    const token = await guest.send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['devices.view'], restrictions: { ceilings: [ceiling('a', 5)] } });
     expect(token.status).toBe(201);
   });
 

@@ -4,7 +4,8 @@ import type { VirtualEntry } from './entry.ts';
 export const channelKeys = (channels: number) =>
   ['channel_a', 'channel_b', 'channel_c', 'channel_d'].slice(0, channels);
 
-export function describeBox(entryId: string, { name, channels, lock }: VirtualEntry): DeviceDescriptor {
+/** `playsAudio`: its beep is a real one. */
+export function describeBox(entryId: string, { name, channels, lock }: VirtualEntry, playsAudio = false): DeviceDescriptor {
   const levels = channelKeys(channels).map((key): Capability => {
     const letter = key.slice(-1).toUpperCase();
     return {
@@ -32,6 +33,7 @@ export function describeBox(entryId: string, { name, channels, lock }: VirtualEn
     name,
     info: { manufacturer: 'Nexum+', model: 'Virtual box', firmware: '1.0' },
     minCommandIntervalMs: 50,
+    ...(playsAudio && { playsAudio }),
     attributes: [
       { key: 'battery', name: 'Battery', role: 'battery', kind: 'number', unit: '%', min: 0, max: 100 },
       { key: 'temperature', name: 'Temperature', role: 'temperature', kind: 'number', unit: '°C' },
@@ -163,6 +165,20 @@ export function describeSimulator(entryId: string, { name }: VirtualEntry): Devi
     key: `${entryId}:simulator`,
     name: `${name} simulator`,
     info: { manufacturer: 'Nexum+', model: 'Simulator' },
+    attributes: [
+      {
+        key: 'speaker',
+        name: 'Speaker',
+        role: 'status',
+        kind: 'choice',
+        options: [
+          { value: 'silent', label: 'Silent' },
+          { value: 'playing', label: 'Playing' },
+        ],
+      },
+      { key: 'sounds', name: 'Sounds heard', role: 'other', kind: 'number', min: 0 },
+      { key: 'sound_length', name: 'Length of the last sound', role: 'other', kind: 'number', unit: 's', min: 0 },
+    ],
     capabilities: [
       { key: 'reachable', name: 'Reachable', kind: 'toggle', role: 'other', sensitivity: 'none', safeValue: null },
       {
@@ -181,6 +197,15 @@ export function describeSimulator(entryId: string, { name }: VirtualEntry): Devi
         role: 'other',
         sensitivity: 'none',
         safeValue: null,
+      },
+      {
+        key: 'change_battery',
+        name: 'Change the battery',
+        kind: 'action',
+        role: 'other',
+        sensitivity: 'none',
+        safeValue: null,
+        isPersonOnly: true,
       },
     ],
   };

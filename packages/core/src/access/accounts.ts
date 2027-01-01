@@ -4,7 +4,7 @@ import { ApiError } from '../api/errors.ts';
 import { requireOwnCeiling } from '../devices/stored.ts';
 import type { AccessTokenRecord, OwnCeiling, Restrictions, Storage, UserRecord } from '../storage/storage.ts';
 import { hashPassword, verifyPassword } from './passwords.ts';
-import { isPermission, PERMISSIONS, SESSION_PERMISSIONS, type Permission } from './permissions.ts';
+import { isPermission, MCP_PERMISSIONS, PERMISSIONS, SESSION_PERMISSIONS, type Permission, type TokenKind } from './permissions.ts';
 import type { CeilingSource } from './refusals.ts';
 import { intersect, isWithin, lowestCeilings, UNRESTRICTED, type Rights } from './restrictions.ts';
 import { generateSecret, hashSecret } from './secrets.ts';
@@ -41,6 +41,8 @@ export interface Auth extends Rights {
   credential: Credential;
   /** The name of the access token used, if any. */
   tokenName: string | null;
+  /** What that token is for. */
+  tokenKind: TokenKind | null;
   /** What `restrictions` comes from, to tell which one lowered a value. */
   grants: readonly { source: Exclude<CeilingSource, 'device'>; restrictions: Restrictions }[];
 }
@@ -77,6 +79,12 @@ export interface UserChanges extends GrantChanges {
 export interface TokenChanges extends GrantChanges {
   name?: string | undefined;
   permissions?: Permission[] | undefined;
+}
+
+export interface NewToken extends GrantChanges {
+  kind: TokenKind;
+  name: string;
+  permissions: Permission[];
 }
 
 export interface AccountsOptions {
@@ -270,6 +278,7 @@ export class Accounts {
       role: { id, name },
       credential,
       tokenName: token?.name ?? null,
+      tokenKind: token?.kind ?? null,
       ...rights,
       grants: [
         { source: 'account', restrictions: user.restrictions },
@@ -282,11 +291,17 @@ export class Accounts {
     return { permissions: this.#requireRole(roleId).permissions, restrictions, expiresAt };
   }
 
-  /** What a token gives right now: never more than what its owner holds, and never `SESSION_PERMISSIONS`. */
+  /**
+   * What a token gives right now: never more than what its owner holds, never `SESSION_PERMISSIONS`, and for an MCP
+   * token never more than `MCP_PERMISSIONS`, whatever is stored.
+   */
   rightsOfToken(token: AccessTokenRecord, owner: UserRecord): Rights {
     const held = this.rightsOf(owner);
-    const permissions = new Set(token.permissions?.filter(isPermission) ?? held.permissions);
-    for (const permission of SESSION_PERMISSIONS) permissions.delete(permission);
+    const permissions = new Set(
+      token.permissions
+        .filter(isPermission)
+        .filter((permission) => !SESSION_PERMISSIONS.has(permission) && (token.kind === 'api' || MCP_PERMISSIONS.has(permission))),
+    );
     return intersect({ ...token, permissions }, held);
   }
 
@@ -310,12 +325,13 @@ export class Accounts {
     return this.#storage.accessTokens.listForUser(userId);
   }
 
-  /** What is not given is what the owner holds at this moment. */
+  /** Restrictions and expiry that are not given are those of the owner at this moment. */
   createAccessToken(
     given: Auth,
-    { name, permissions, restrictions, expiresAt }: TokenChanges & { name: string },
+    { kind, name, permissions, restrictions, expiresAt }: NewToken,
   ): { secret: string; record: AccessTokenRecord } {
     requireSession(given);
+    requireTokenPermissions(kind, permissions);
     const secret = generateSecret('nxt');
     const record = this.#storage.transaction(() => {
       const owner = this.renew(given);
@@ -325,12 +341,12 @@ export class Accounts {
       const record: AccessTokenRecord = {
         id: randomUUID(),
         userId: owner.user.id,
+        kind,
         name,
         tokenHash: hashSecret(secret),
         createdAt: Date.now(),
         lastUsedAt: null,
-        // Of no use to a token, so only there when asked for.
-        permissions: permissions ?? [...owner.permissions].filter((permission) => !SESSION_PERMISSIONS.has(permission)),
+        permissions,
         restrictions: this.#applyRestrictions(owner.restrictions, restrictions, owner.restrictions),
         expiresAt: applyExpiry(owner.expiresAt, expiresAt),
       };
@@ -347,6 +363,7 @@ export class Accounts {
     const after = this.#storage.transaction(() => {
       const owner = this.renew(given);
       const before = this.#requireToken(owner.user.id, tokenId);
+      if (changes.permissions) requireTokenPermissions(before.kind, changes.permissions);
       const after: AccessTokenRecord = {
         ...before,
         name: changes.name ?? before.name,
@@ -614,7 +631,7 @@ export class Accounts {
   }
 
   #toRights({ permissions, restrictions, expiresAt }: AccessTokenRecord): Rights {
-    return { permissions: new Set(permissions?.filter(isPermission)), restrictions, expiresAt };
+    return { permissions: new Set(permissions.filter(isPermission)), restrictions, expiresAt };
   }
 
   /**
@@ -705,6 +722,21 @@ export function requireSession({ credential }: Auth): void {
   if (credential.kind !== 'session') {
     throw new ApiError(403, 'token_not_allowed', 'An access token cannot do this, whatever it carries: sign in');
   }
+}
+
+function requireTokenPermissions(kind: TokenKind, permissions: readonly Permission[]): void {
+  if (permissions.length === 0) throw new ApiError(400, 'permissions_required', 'An access token needs at least one permission');
+  const refused = kind === 'mcp' ? permissions.filter((permission) => !MCP_PERMISSIONS.has(permission)) : [];
+  if (refused.length > 0) {
+    throw new ApiError(400, 'permission_not_for_mcp', `An MCP token cannot hold ${refused.join(', ')}`);
+  }
+}
+
+/** Each kind of token has its own way in. */
+export function requireTokenKind({ tokenKind }: Auth, wanted: TokenKind): void {
+  if (tokenKind === null || tokenKind === wanted) return;
+  if (wanted === 'api') throw new ApiError(403, 'mcp_token_only', 'An MCP token is only accepted by the MCP server');
+  throw new ApiError(403, 'api_token_not_for_mcp', 'The MCP server only accepts an MCP token');
 }
 
 function requireWithin(target: Rights, holder: Rights): void {

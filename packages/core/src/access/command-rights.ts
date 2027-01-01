@@ -3,7 +3,7 @@ import { ApiError } from '../api/errors.ts';
 import type { Device } from '../devices/device.ts';
 import { ceilingFloor, isNumeric } from '../devices/values.ts';
 import type { Auth } from './accounts.ts';
-import type { CeilingSource, DriveRefusal } from './refusals.ts';
+import type { CeilingSource, DriveRefusal, ProgramRefusal } from './refusals.ts';
 import { findCeiling, isDeviceGiven, isSensitivityGiven } from './restrictions.ts';
 
 export interface Target {
@@ -12,10 +12,11 @@ export interface Target {
   capability: Capability;
 }
 
-const MESSAGES: Record<DriveRefusal, string> = {
+const MESSAGES: Record<ProgramRefusal, string> = {
   forbidden: 'Needs the permission devices.control',
   device_not_allowed: 'This account or access token may not drive this device',
   sensitivity_too_high: 'This account or access token may not drive something that sensitive',
+  person_only: 'Only a person may do this: no automation, pattern or assistant',
 };
 
 /**
@@ -29,8 +30,16 @@ export function refusalFor({ auth, device, capability }: Omit<Target, 'device'> 
   return null;
 }
 
-export function requireDrivable(target: Target): void {
-  const refusal = refusalFor(target);
+/**
+ * The same for what acts by itself in the name of this caller: an automation, a pattern, whatever comes through the MCP
+ * endpoint. Without a caller, only what holds whoever it is.
+ */
+export function programRefusalFor({ auth, device, capability }: { auth: Auth | undefined; device: { id: string }; capability: Capability }): ProgramRefusal | null {
+  return (auth && refusalFor({ auth, device, capability })) ?? (capability.isPersonOnly ? 'person_only' : null);
+}
+
+export function requireDrivable(target: Target, isProgram: boolean): void {
+  const refusal = isProgram ? programRefusalFor(target) : refusalFor(target);
   if (refusal) throw new ApiError(403, refusal, MESSAGES[refusal]);
 }
 

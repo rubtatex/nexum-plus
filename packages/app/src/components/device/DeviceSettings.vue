@@ -12,6 +12,7 @@ import { isNumeric, type NumericCapability } from '../../devices/capabilities.ts
 import { useDevicesStore } from '../../stores/devices.ts';
 import { useIntegrationsStore } from '../../stores/integrations.ts';
 import { useSessionStore } from '../../stores/session.ts';
+import DeviceOutputs from '../audio/DeviceOutputs.vue';
 import ConfirmDialog from '../ConfirmDialog.vue';
 import LabeledField from '../LabeledField.vue';
 import AdjustDialog from './AdjustDialog.vue';
@@ -189,6 +190,11 @@ async function removeEntry(): Promise<void> {
         />
       </LabeledField>
       <v-alert v-if="setting.error.value" type="error" :text="setting.error.value" />
+    </v-card>
+
+    <v-card v-if="device.audio" class="card">
+      <h2 class="card-title">{{ t('audio.title') }}</h2>
+      <DeviceOutputs :device="device" :label="t('audio.outputs')" />
     </v-card>
 
     <v-btn color="danger" :prepend-icon="icons.delete" class="align-self-start" @click="removing = true">

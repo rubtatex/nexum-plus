@@ -13,7 +13,7 @@ It needs Node 26, and `@types/node` for its types.
 | ------------------------- | ------------------------------------------------------------------------------ |
 | `@nexumplus/sdk`          | `defineIntegration`, the types of devices, flows and entries, and the helpers  |
 | `@nexumplus/sdk/card`     | Types of a card drawn by JavaScript                                            |
-| `@nexumplus/sdk/testing`  | A serial port, a Bluetooth device and so on that stand in for real ones        |
+| `@nexumplus/sdk/testing`  | A serial port, a Bluetooth device, outputs and so on that stand in for real ones |
 | `@nexumplus/sdk/pack`     | What makes and reads the archive of an integration                             |
 
 An integration carries its own copy of what it uses: bundle it into `dist/`, as `node_modules` is not accepted. Then
@@ -32,3 +32,7 @@ errors: compare their `code`. The version follows [semantic versioning](https://
 
 What was added since 1.0 is not there on an earlier server of the same `apiVersion`. The SDK an integration carries is its own, so its
 helpers always work; what the server gives (`entry`, `serial`, `bluetooth`…) is that of the server: look whether a later member is there before using it.
+
+| Version | Added                                                                                              |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| 1.1     | `audio` of an entry, with its types and `AudioError`; `playsAudio` of a device; `FakeAudio`; `isPersonOnly` of a capability |

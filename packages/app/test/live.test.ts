@@ -141,7 +141,7 @@ describe('live store', () => {
 
   it('checks the session when the server ends it, instead of retrying blindly', async () => {
     const { session } = signIn();
-    const refresh = vi.spyOn(session.api.onboarding, 'status').mockResolvedValue({ needed: false });
+    const refresh = vi.spyOn(session.api.onboarding, 'status').mockResolvedValue({ needed: false, networkName: { state: 'off', host: null } });
     vi.spyOn(session.api.auth, 'me').mockResolvedValue(fakeIdentity(['system.view']));
     FakeSocket.last.open();
     FakeSocket.last.drop(4401);

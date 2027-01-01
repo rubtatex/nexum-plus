@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -15,6 +15,8 @@ import { join } from 'node:path';
  * repos/<owner>/<name>/releases/<tag>/<files>     what is attached to a release
  * repos/<owner>/<name>/releases/<tag>/release.json  what the API says otherwise: `body`, `published_at`, and for
  *                                                 the tests `digest`, `redirect`, `tag_name`
+ * repos/<owner>/<name>/files/<branch>/<path>      a file of the repository, such as a blueprint
+ * gists/<id>/<files>                              the files of a gist
  * ```
  */
 export interface FakeGitHub {
@@ -28,9 +30,15 @@ export interface FakeGitHub {
 /** Any repository has the same index, whichever name the server is given for it. */
 const RAW = /^\/raw\/[^/]+\/[^/]+\/[^/]+\/index\.json$/;
 const REPOSITORY = /^\/api\/repos\/([^/]+)\/([^/]+)(\/releases\/(?:latest|tags\/[^/]+))?$/;
+const RAW_FILE = /^\/raw\/([^/]+)\/([^/]+)\/(.+)$/;
+const GIST = /^\/api\/gists\/([0-9a-f]+)$/;
 const LATEST_FILE = /^\/web\/([^/]+)\/([^/]+)\/releases\/latest\/download\/([^/]+)$/;
 const DOWNLOAD = /^\/web\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/;
 const ASSET = /^\/assets\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)$/;
+
+/** GitHub takes the name of an owner and of a repository in any case. Not every file system does. */
+const inAnyCase = (path: string): string =>
+  path.replace(/^\/(api\/repos|web|assets|raw)\/([^/]+)\/([^/]+)/, (_, kind: string, owner: string, name: string) => `/${kind}/${owner.toLowerCase()}/${name.toLowerCase()}`);
 
 export async function startFakeGitHub(folder: string, port = 0): Promise<FakeGitHub> {
   const readJson = (...parts: string[]): Record<string, unknown> => {
@@ -64,6 +72,24 @@ export async function startFakeGitHub(folder: string, port = 0): Promise<FakeGit
       const index = readText('index.json');
       if (index === undefined) send(request, response, 404, '404: Not Found');
       else send(request, response, 200, index);
+      return;
+    }
+    const [, rawOwner = '', rawName = '', rawFile = ''] = RAW_FILE.exec(path) ?? [];
+    if (rawOwner) {
+      const file = join(folder, 'repos', rawOwner, rawName, 'files', ...rawFile.split('/').map(decodeURIComponent));
+      if (existsSync(file) && statSync(file).isFile()) send(request, response, 200, readFileSync(file));
+      else send(request, response, 404, '404: Not Found');
+      return;
+    }
+    const [, gist = ''] = GIST.exec(path) ?? [];
+    if (gist) {
+      const place = join(folder, 'gists', gist);
+      if (!existsSync(place)) {
+        send(request, response, 404, JSON.stringify({ message: 'Not Found' }));
+        return;
+      }
+      const files = readdirSync(place).map((filename) => [filename, { filename, truncated: false, content: readFileSync(join(place, filename), 'utf8') }]);
+      send(request, response, 200, JSON.stringify({ id: gist, files: Object.fromEntries(files) }));
       return;
     }
     const [, owner = '', name = '', wanted] = REPOSITORY.exec(path) ?? [];
@@ -124,7 +150,7 @@ export async function startFakeGitHub(folder: string, port = 0): Promise<FakeGit
   const server = createServer((request, response) => {
     const { pathname } = new URL(request.url!, 'http://localhost');
     fake.requests.push({ path: pathname, headers: request.headers });
-    if (!fake.intercept?.(pathname, response)) answer(pathname, request, response);
+    if (!fake.intercept?.(pathname, response)) answer(inAnyCase(pathname), request, response);
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

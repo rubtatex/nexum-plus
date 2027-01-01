@@ -14,14 +14,16 @@ export function createVoices(system: System) {
   return defineIntegration({
     createFlow: (context) => new VoiceFlow(context, system),
     parseEntry,
-    setup: async ({ id, data, log, addDevice, saveData }) => {
+    setup: async ({ id, data, log, addDevice, saveData, audio }) => {
+      if (!audio) throw new Error('This server is too old to play sounds');
       const { volume, rate } = data;
       const settings = { volume, rate };
       let saving: NodeJS.Timeout | undefined;
       /** Texts about to replace the one being said: its end says nothing about them. */
       let starting = 0;
 
-      const speaker = new Speaker(system, await prepareEngine(system, data), {
+      const speaker = new Speaker(system, await prepareEngine(system, data.voice), {
+        play: (sound) => audio.play(device, sound),
         onStart: () => device.report({ attributes: { status: 'speaking' } }),
         onEnd: (error) => {
           if (error) log.warn({ err: error }, 'could not speak to the end');

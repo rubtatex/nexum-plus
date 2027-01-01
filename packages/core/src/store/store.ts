@@ -12,7 +12,7 @@ import type { TopicState } from '../state/topic-state.ts';
 import type { CommunityRecord, InstalledVersion, Storage } from '../storage/storage.ts';
 import type { GitHub, Release } from './github.ts';
 import { Listing, type IndexState } from './listing.ts';
-import { isSameRepository, parseAddress, parseCoordinates, toText } from './repository.ts';
+import { isSameRepository, parseAddress, parseCoordinates, toIssuesUrl, toText, type Repository } from './repository.ts';
 import { toPlainLines } from './texts.ts';
 import { UpdateChecks, type CheckTimers } from './update-checks.ts';
 import { unpack } from './unpack.ts';
@@ -35,6 +35,8 @@ export interface StoreItem {
   description: string | null;
   source: 'official' | 'listed' | 'address';
   repository: string | null;
+  /** Where to report a bug. */
+  issuesUrl: string | null;
   /** Null when it is not installed. */
   version: string | null;
   installedAt: number | null;
@@ -93,6 +95,8 @@ export interface StoreOptions {
   github: GitHub | undefined;
   /** `owner/name/branch/file.json` */
   indexSource: string;
+  /** Of the server, and so of the integrations that come with it. */
+  projectRepository: Repository;
   /** Ids of the integrations that come with the server. */
   shipped: ReadonlySet<string>;
   /** What could not be used at start. */
@@ -547,7 +551,8 @@ export class Store {
   }
 
   #listItems(): StoreItem[] {
-    const { shipped, integrations } = this.#options;
+    const { shipped, integrations, projectRepository } = this.#options;
+    const issuesUrl = toIssuesUrl(toText(projectRepository));
     const records = new Map(this.#listRecords().map((record) => [record.id, record]));
     const items: StoreItem[] = [...shipped].map((id) => {
       const { manifest, enabled, error, entries } = integrations.get(id);
@@ -555,7 +560,7 @@ export class Store {
       // Broken here is not itself: a community one of the same id was installed before, and is left unused.
       const broken = this.#broken.get(id) ?? null;
       const operation = this.#operations.get(id) ?? null;
-      return { ...NOTHING, id, name, description, source: 'official', version, enabled, error, entries, broken, operation };
+      return { ...NOTHING, id, name, description, source: 'official', issuesUrl, version, enabled, error, entries, broken, operation };
     });
     for (const record of records.values()) {
       if (shipped.has(record.id)) continue;
@@ -565,7 +570,8 @@ export class Store {
     const shown = new Set(items.map(({ id }) => id));
     for (const { id, name, description, repository } of this.#listing.entries) {
       if (shown.has(id)) continue;
-      items.push({ ...NOTHING, id, name, description, source: 'listed', repository, entries: integrations.countEntries(id) });
+      const entries = integrations.countEntries(id);
+      items.push({ ...NOTHING, id, name, description, source: 'listed', repository, issuesUrl: toIssuesUrl(repository), entries });
     }
     return items;
   }
@@ -586,6 +592,7 @@ export class Store {
       description: view?.manifest.description ?? (isListed ? inIndex.description : null),
       source: isListed ? 'listed' : 'address',
       repository,
+      issuesUrl: toIssuesUrl(repository),
       version: current?.version ?? null,
       installedAt: current?.installedAt ?? null,
       sha256: current?.sha256 ?? null,
@@ -648,6 +655,7 @@ export class Store {
 
 const NOTHING = {
   repository: null,
+  issuesUrl: null,
   version: null,
   installedAt: null,
   sha256: null,

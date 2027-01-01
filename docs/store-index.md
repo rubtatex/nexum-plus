@@ -67,3 +67,7 @@ The folder is read at each request:
 - `control.json`: `{ "offline": true }` cuts the connection, `{ "rateLimited": true }` refuses like GitHub after 60
   requests in an hour;
 - `index.json` is the list, whatever `NEXUM_STORE_INDEX` says.
+
+Blueprints are read from the same folder: `repos/<owner>/<name>/files/<branch>/<path>` is
+`https://github.com/<owner>/<name>/blob/<branch>/<path>`, and `gists/<id>/` holds the files of
+`https://gist.github.com/<user>/<id>`.

@@ -22,6 +22,10 @@ export const StoreIntegrationSchema = Type.Object({
       'is no audit. `address`: installed from the address of its repository, and not in the list',
   }),
   repository: NullableText('`owner/name` on GitHub; null for an official one'),
+  issuesUrl: NullableText(
+    'Where to report a bug: `https://github.com/<owner>/<name>/issues`, of the server for an official one. Null when its ' +
+      'repository is not known',
+  ),
   version: NullableText('The one installed; null when it is not installed'),
   installedAt: NullableTime('When this version was installed'),
   sha256: NullableText('Of the archive it was installed from'),

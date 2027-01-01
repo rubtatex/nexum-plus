@@ -20,12 +20,15 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 const { NEXUM_DATA_PATH: data, NEXUM_VERSIONS_PATH: versions, NEXUM_PORT: port } = process.env;
+const NAME = undefined;
 const db = new DatabaseSync(data + '/nexum.db');
 db.exec('CREATE TABLE IF NOT EXISTS starts (at TEXT)');
 db.exec("INSERT INTO starts VALUES ('now')");
 db.close();
+let questions = 0;
 const server = createServer((request, response) => {
-  response.end('ok');
+  const status = ++questions > 2 ? { state: 'held', host: 'nexum-2.local' } : { state: 'probing', host: null };
+  response.end(request.url === '/api/v1/onboarding' ? JSON.stringify({ needed: true, networkName: NAME ?? status }) : 'ok');
   if (request.url === '/stop') setImmediate(() => process.exit(0));
 });
 server.listen(Number(port), '127.0.0.1', () => {
@@ -36,6 +39,9 @@ server.listen(Number(port), '127.0.0.1', () => {
   }
 });
 `;
+
+/** The same, which holds this name on the network from the start. */
+const withName = (status: object) => SERVER_CODE.replace('NAME = undefined', `NAME = ${JSON.stringify(status)}`);
 
 /** The commands of the system, as far as the installer uses them. Each says what it was asked in \`calls\`. */
 const LOG = 'echo "$(basename "$0") $*" >>"$STATE/calls"\n';
@@ -122,7 +128,8 @@ async function makeMachine() {
     if (answers) write(typed, answers.map((answer) => `${answer}\n`).join(''));
     const text = script ?? readFileSync(INSTALLER, 'utf8').replaceAll('\r\n', '\n');
     return runBash(
-      ['-c', 'export PATH="$STAND_INS:$PATH"; bash -s -- "$@"', 'install', ...args],
+      // Both outputs as one, so that what is read is in the order it was written.
+      ['-c', 'export PATH="$STAND_INS:$PATH"; bash -s -- "$@" 2>&1', 'install', ...args],
       {
         STAND_INS: toRootedPath(commands),
         STATE: toRootedPath(state),
@@ -156,9 +163,10 @@ describe.skipIf(!HAS_BASH)('the installer', { timeout: 90_000 }, () => {
     expect(output).toContain('Port 80 is already used by "nginx" (process 812)');
     expect(output).toContain('"many" is not a port');
     expect(output).toContain('Continue? [Y/n]');
-    expect(output).toContain(`http://pi.local:${machine.port}`);
-    expect(output).toContain(`http://192.168.1.20:${machine.port}`);
-    expect(output).not.toContain('fe80');
+    // The name it holds, which it was still looking for when it was first asked.
+    expect(output.split('\n').filter((line) => line.startsWith('  http://'))).toEqual(
+      ['nexum-2.local', 'pi.local', '192.168.1.20', '[fd00::20]'].map((host) => `  http://${host}:${machine.port}`),
+    );
     expect(code, output).toBe(0);
     expect(machine.read(`${VERSIONS}/current`)).toBe('1.0.0\n');
     expect(machine.read('etc/nexum-plus/nexum-plus.env')).toContain(`NEXUM_PORT=${machine.port}\n`);
@@ -175,13 +183,16 @@ describe.skipIf(!HAS_BASH)('the installer', { timeout: 90_000 }, () => {
 
   it('asks nothing without a terminal, and refuses what it cannot decide', async () => {
     const machine = await makeMachine();
-    machine.publish({ version: '1.0.0' });
+    machine.publish({ version: '1.0.0', main: withName({ state: 'taken', host: null }) });
     machine.take(80);
     expect(await machine.run()).toMatchObject({ code: 1, output: expect.stringContaining('Choose another one with --port') });
     expect(machine.isThere()).toBe(false);
-    const { code, output } = await machine.run(['--port', String(machine.port)]);
+    const { code, output } = await machine.run(['--port', String(machine.port)], { env: { FAKE_NO_MDNS: '1' } });
     expect(code, output).toBe(0);
     expect(output).not.toContain('Continue?');
+    // Without a name on the network, only the addresses are left.
+    expect(output).not.toContain('.local');
+    expect(output).toContain(`http://192.168.1.20:${machine.port}`);
   });
 
   it.each([
@@ -230,8 +241,8 @@ describe.skipIf(!HAS_BASH)('the installer', { timeout: 90_000 }, () => {
 
   it('updates when it is run again, keeping the data and the settings', async () => {
     const machine = await makeMachine();
-    machine.publish({ version: '1.0.0' });
-    await machine.run(['--yes', '--port', String(machine.port)]);
+    machine.publish({ version: '1.0.0', main: withName({ state: 'held', host: 'not a name.local' }) });
+    expect((await machine.run(['--yes', '--port', String(machine.port)])).output).not.toContain('not a name');
     const settings = join(machine.root, 'etc/nexum-plus/nexum-plus.env');
     write(settings, `${readFileSync(settings, 'utf8')}NEXUM_ALLOWED_HOSTS=home.example.org\n`);
     expect(await machine.run([], { answers: [''] })).toMatchObject({ code: 0, output: expect.stringContaining('already installed') });

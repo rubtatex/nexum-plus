@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Capability } from '@nexumplus/core/api-types';
+import type { Attribute, Capability } from '@nexumplus/core/api-types';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { textAt } from '../../../automations/content.ts';
@@ -9,7 +9,7 @@ import { useDevicesStore } from '../../../stores/devices.ts';
 import RuleField from './RuleField.vue';
 
 /** A command or a value of a device: the device first, then what it has. One that is no longer there stays. */
-const props = defineProps<{ path: string; from: 'capability' | 'attribute'; accept?: (capability: Capability) => boolean }>();
+const props = defineProps<{ path: string; from: 'capability' | 'attribute'; accept?: (capability: Capability) => boolean; acceptAttribute?: (attribute: Attribute) => boolean; label?: string }>();
 /** Set here, so that what goes with it can follow in one change. */
 const emit = defineEmits<{ choose: [target: string] }>();
 
@@ -27,7 +27,7 @@ const parts = computed(() => {
 function keysOf(id: string): { value: string; title: string }[] {
   const device = devices.descriptions.get(id);
   if (!device) return [];
-  if (props.from === 'attribute') return device.attributes.map(({ key, name }) => ({ value: key, title: name }));
+  if (props.from === 'attribute') return device.attributes.filter((attribute) => props.acceptAttribute?.(attribute) ?? true).map(({ key, name }) => ({ value: key, title: name }));
   return device.capabilities
     .filter((capability) => props.accept?.(capability) ?? true)
     .map(({ key, name, group }) => ({ value: key, title: group ? `${group}, ${name}` : name }));
@@ -52,7 +52,7 @@ function chooseDevice(id: string): void {
 </script>
 
 <template>
-  <RuleField v-slot="{ id, wrong }" :label="t(`editor.targets.${from}`)" :path="path">
+  <RuleField v-slot="{ id, wrong }" :label="label ?? t(`editor.targets.${from}`)" :path="path">
     <v-select
       :id="id"
       :model-value="parts.device || null"

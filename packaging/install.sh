@@ -312,11 +312,18 @@ write_service() {
 
 is_answering() { curl -fsS -o /dev/null --max-time 5 --noproxy '*' "http://$1:$port/" 2>/dev/null; }
 
+# Where this machine reaches it
+own_host() {
+  local host
+  host=$(setting NEXUM_HOST)
+  case $host in '' | 0.0.0.0 | ::) host=127.0.0.1 ;; *:*) host="[$host]" ;; esac
+  say "$host"
+}
+
 # Until it answers and, after an update, until it is sure to stay.
 wait_for_service() {
   local host waited=0
-  host=$(setting NEXUM_HOST)
-  case $host in '' | 0.0.0.0 | ::) host=127.0.0.1 ;; *:*) host="[$host]" ;; esac
+  host=$(own_host)
   step 'Waiting for Nexum+ to answer'
   while as_service test -e "$data/updates/pending" || ! is_answering "$host"; do
     if [ "$waited" -ge "$patience" ]; then
@@ -327,15 +334,34 @@ wait_for_service() {
   done
 }
 
+# The name it answers for on the local network, in $network_name: empty when it has none. Asking whether the name is free takes
+# it a moment.
+find_network_name() {
+  local host waited=0
+  network_name=''
+  host=$(own_host)
+  while [ "$waited" -lt 10 ]; do
+    curl -fsS -o "$workspace/status" --max-time 5 --noproxy '*' "http://$host:$port/api/v1/onboarding" 2>/dev/null || return 0
+    if [ "$(json_text "$workspace/status" state)" != probing ]; then break; fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  network_name=$(json_text "$workspace/status" host)
+  # It ends up on the screen of root.
+  [[ $network_name =~ ^[a-z0-9-]+\.local$ ]] || network_name=''
+}
+
 # show_addresses <first, kept or later>
 show_addresses() {
-  local suffix='' address name
+  local suffix='' address name network_name
+  find_network_name
   if [ "$port" != 80 ]; then suffix=:$port; fi
   say ''
   say "Nexum+ $version is running. Open one of these addresses in a browser:"
   say ''
   name=$(hostname 2>/dev/null | cut -d. -f1) || name=''
-  if [ -n "$name" ] && systemctl is-active --quiet avahi-daemon; then say "  http://$name.local$suffix"; fi
+  if [ -n "$network_name" ]; then say "  http://$network_name$suffix"; fi
+  if [ -n "$name" ] && [ "$name.local" != "$network_name" ] && systemctl is-active --quiet avahi-daemon; then say "  http://$name.local$suffix"; fi
   for address in $(hostname -I 2>/dev/null || true); do
     case $address in
       fe80:*) ;;

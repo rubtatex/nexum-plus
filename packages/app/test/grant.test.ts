@@ -118,7 +118,7 @@ describe('permissions', () => {
   });
 
   it('leave out the accounts for a token, and the subjects left empty', () => {
-    expect(groupPermissions(TOKEN_PERMISSIONS).map(({ subject }) => subject)).not.toContain('users');
+    expect(groupPermissions(TOKEN_PERMISSIONS.api).map(({ subject }) => subject)).not.toContain('users');
     expect(groupPermissions(['system.view'])).toEqual([{ subject: 'system', permissions: ['system.view'] }]);
   });
 
@@ -138,6 +138,7 @@ describe('permissions', () => {
 /** What the server may answer about rights, accounts, roles and tokens. */
 const CODES = [
   'account_expired',
+  'api_token_not_for_mcp',
   'device_not_allowed',
   'exceeds_own_rights',
   'expiry_in_past',
@@ -145,7 +146,10 @@ const CODES = [
   'invalid_token',
   'last_administrator',
   'limit_out_of_range',
+  'mcp_token_only',
   'not_limitable',
+  'permission_not_for_mcp',
+  'permissions_required',
   'provided_role',
   'role_in_use',
   'role_name_taken',

@@ -52,7 +52,7 @@ async function start(own: object = {}, { capabilities = CAPABILITIES, permission
   const { cookie } = await browser(server)('POST', '/auth/login', { username: 'guest', password: PASSWORD });
   const guest = browser(server, cookie);
   const createToken = async (more: object = {}, as = guest) => {
-    const { body, status } = await as('POST', '/auth/tokens', { name: 'Token', ...more });
+    const { body, status } = await as('POST', '/auth/tokens', { kind: 'api', name: 'Token', permissions, ...more });
     expect(status, JSON.stringify(body)).toBe(201);
     return { id: body.accessToken.id as string, secret: body.token as string, send: withToken(server, body.token) };
   };
@@ -201,7 +201,7 @@ describe('An account or a token', () => {
     };
     const { server, send } = await startWithBoxes([box]);
     box.handle.setAvailable({ capabilities: { vibration: 0, speed: 0 } });
-    const { body } = await send('POST', '/auth/tokens', { name: 'x', restrictions: { ceilings: [ceiling(20), ceiling(5, 'speed')] } });
+    const { body } = await send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['devices.control'], restrictions: { ceilings: [ceiling(20), ceiling(5, 'speed')] } });
     const points = [{ atMs: 0, value: 10, with: { speed: 50 } }, { atMs: 60, value: 70, with: { speed: 50 } }];
     const token = withToken(server, body.token);
     const result = await token('POST', '/devices/a/patterns', { capability: 'vibration', pattern: { points } });
@@ -221,7 +221,7 @@ describe('An account or a token', () => {
     box.play = async () => 'sent';
     const { server, send } = await startWithBoxes([box]);
     box.handle.setAvailable({ capabilities: { vibration: 0, speed: 0 } });
-    const { body } = await send('POST', '/auth/tokens', { name: 'x', restrictions: { maxSensitivity: 'low' } });
+    const { body } = await send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['devices.control'], restrictions: { maxSensitivity: 'low' } });
     const pattern = { points: [{ atMs: 0, value: 10, with: { speed: 50 } }], durationMs: 100 };
     const result = await withToken(server, body.token)('POST', '/devices/a/patterns', { capability: 'vibration', pattern });
     expect(result).toMatchObject({ status: 403, body: { error: { code: 'sensitivity_too_high' } } });
@@ -413,7 +413,7 @@ describe('What changes while someone is connected', () => {
     boxes[0]!.stop = async () => 'confirmed';
     const { server, send } = await startWithBoxes(boxes);
     boxes[0]!.handle.setAvailable({ capabilities: { vibration: 0 } });
-    const { body } = await send('POST', '/auth/tokens', { name: 'x', restrictions: { maxSensitivity: 'low' } });
+    const { body } = await send('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['devices.control'], restrictions: { maxSensitivity: 'low' } });
     await withToken(server, body.token)('POST', '/devices/a/patterns', { capability: 'vibration', pattern: HOLD });
     expect(boxes[0]!.sent.at(-1)?.value).toBe(60);
     await send('PUT', '/devices/a/adjustments/vibration', { sensitivity: 'high' });

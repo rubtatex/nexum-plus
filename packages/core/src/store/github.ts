@@ -5,12 +5,15 @@ import type { FastifyBaseLogger } from 'fastify';
 import { Type } from 'typebox';
 import { Value } from 'typebox/value';
 import { ApiError } from '../api/errors.ts';
+import type { BlueprintPlace } from '../blueprints/address.ts';
 import { VERSION } from '../version.ts';
 import { toText, type Repository } from './repository.ts';
 
 const DOWNLOAD_LIMITS = { maxBytes: ARCHIVE_LIMITS.archiveBytes, timeoutMs: 10 * 60_000 };
 const INDEX_MAX_BYTES = 1024 * 1024;
 const RELEASE_MAX_BYTES = 1024 * 1024;
+/** All its files are in one answer. */
+const GIST_MAX_BYTES = 1024 * 1024;
 /** Without a single byte, for anything. */
 const IDLE_TIMEOUT_MS = 20_000;
 const DOCUMENT_TIMEOUT_MS = 30_000;
@@ -96,6 +99,13 @@ const ReleaseSchema = Type.Object({
   ),
 });
 
+const GistSchema = Type.Object({
+  files: Type.Record(
+    Type.String(),
+    Type.Object({ filename: Type.String(), content: Type.Optional(Type.String()), truncated: Type.Optional(Type.Boolean()) }),
+  ),
+});
+
 export interface GitHubOptions {
   addresses: GitHubAddresses;
   /** `owner/name/branch/file.json` of the list of integrations. */
@@ -107,7 +117,7 @@ export interface GitHubOptions {
 }
 
 /**
- * The only way the store and the updates of the server reach the outside: reading, over HTTPS, from the hosts of GitHub. Requests say
+ * The only way the store, blueprints and the updates of the server reach the outside: reading, over HTTPS, from the hosts of GitHub. Requests say
  * which program asks and nothing about this installation. Every address is made here from the coordinates of a
  * repository; the only one taken from an answer is where a download is redirected, among known hosts.
  */
@@ -179,6 +189,31 @@ export class GitHub {
       return (await read()).toString('utf8');
     });
     return value ?? undefined;
+  }
+
+  /** A file of a repository or of a gist, as it is now. */
+  async readBlueprint(place: BlueprintPlace, maxBytes: number): Promise<Buffer> {
+    const { addresses } = this.#options;
+    if (place.kind === 'file') {
+      const path = place.file.map(encodeURIComponent).join('/');
+      const { value } = await this.#exchange(`${addresses.raw}/${toText(place.repository)}/${path}`, { etag: null, maxBytes }, async (response, read) => {
+        if (response.status === 404) throw unknownFile();
+        requireAnswer(response);
+        return read();
+      });
+      return value!;
+    }
+    // The answer holds the files: asking the host they are also served from is not needed.
+    const { value } = await this.#exchange(`${addresses.api}/gists/${place.id}`, { etag: null, maxBytes: GIST_MAX_BYTES }, async (response, read) => {
+      if (response.status === 404) throw unknownFile();
+      requireAnswer(response);
+      return read();
+    });
+    const file = findInGist(value!, place.anchor);
+    if (file.truncated === true) throw tooLarge();
+    const content = Buffer.from(file.content ?? '', 'utf8');
+    if (content.length > maxBytes) throw tooLarge();
+    return content;
   }
 
   /** Writes the archive of a release to a new file. Returns its SHA-256, in hexadecimal. */
@@ -326,6 +361,22 @@ function parseRelease(body: Buffer): PublishedRelease {
   return { tag, publishedAt: Number.isNaN(publishedAt) ? null : publishedAt, notes: notes ?? '', files };
 }
 
+/** The file an address names or, without one, the first that can hold rules. */
+function findInGist(body: Buffer, anchor: string | null): { filename: string; content?: string; truncated?: boolean } {
+  let gist: unknown;
+  try {
+    gist = JSON.parse(body.toString('utf8'));
+  } catch {
+    throw unreachable();
+  }
+  if (!Value.Check(GistSchema, gist)) throw unreachable();
+  // As the page of a gist names its files: `my rules.yaml` is at `#file-my-rules-yaml`.
+  const anchorOf = (name: string) => `file-${name.toLowerCase().replace(/[^a-z0-9_]+/g, '-')}`;
+  const file = Object.values(gist.files).find(({ filename }) => (anchor === null ? /\.ya?ml$/i.test(filename) : anchorOf(filename) === anchor));
+  if (!file) throw unknownFile();
+  return file;
+}
+
 /** The version a tag stands for: `v1.4.0` or `1.4.0`. */
 export function versionOfTag(tag: string): string | undefined {
   const version = tag.replace(/^v/, '');
@@ -353,6 +404,10 @@ function requireAnswer({ status }: Response): void {
 
 function unreachable(): ApiError {
   return new ApiError(502, 'github_unreachable', 'GitHub cannot be reached, or did not answer as expected');
+}
+
+function unknownFile(): ApiError {
+  return new ApiError(404, 'unknown_file', 'There is no such public file on GitHub');
 }
 
 function rateLimited(): ApiError {

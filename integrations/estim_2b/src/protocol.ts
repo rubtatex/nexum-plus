@@ -6,13 +6,16 @@ export const LINE_FORMAT = { separator: '\n', ending: '\r' };
 
 /** Asks for the status and changes nothing. */
 export const READ_STATUS = '';
+/** Brings both channels to 0 and changes nothing else, not even the range. */
+export const OUTPUTS_OFF = 'K';
 /** Selects the low range, which also brings both channels to 0. */
 export const LOW_POWER = 'L';
 export const HIGH_POWER = 'H';
 
-export const MAX_LEVEL = 99;
+/** Those of the software of the manufacturer. The box itself takes anything: nothing else may be sent to it. */
+export const MAX_LEVEL = 100;
 export const MIN_PARAMETER = 2;
-export const MAX_PARAMETER = 100;
+export const MAX_PARAMETER = 98;
 
 export type Battery = 'mains' | 'full' | 'medium' | 'low' | 'critical';
 

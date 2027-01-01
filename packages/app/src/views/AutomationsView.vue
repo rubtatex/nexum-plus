@@ -17,7 +17,7 @@ useTopics(() => automations.list?.filter(({ running }) => running).map(({ id }) 
 <template>
   <v-menu v-if="automations.mayManage" location="bottom start" offset="4" min-width="200">
     <template #activator="{ props: menu }">
-      <v-btn v-bind="menu" color="primary" :prepend-icon="icons.add" class="mb-4">{{ t('automations.new') }}</v-btn>
+      <v-btn v-bind="menu" color="primary" :prepend-icon="icons.add" class="mb-4 me-2">{{ t('automations.new') }}</v-btn>
     </template>
     <v-list>
       <v-list-item
@@ -27,8 +27,10 @@ useTopics(() => automations.list?.filter(({ running }) => running).map(({ id }) 
         :title="t(`automations.kinds.${kind}`)"
         :to="{ name: 'automation-new', query: { kind } }"
       />
+      <v-list-item :prepend-icon="icons.blueprint" :title="t('automations.fromBlueprint')" :to="{ name: 'automation-new', query: { kind: 'blueprint' } }" />
     </v-list>
   </v-menu>
+  <v-btn v-if="automations.mayManage" :prepend-icon="icons.blueprint" :to="{ name: 'blueprints' }" class="mb-4">{{ t('nav.blueprints') }}</v-btn>
   <p v-if="automations.list?.length === 0" class="empty">{{ t('automations.empty') }}</p>
   <ul v-else class="list">
     <AutomationRow v-for="automation in automations.list" :key="automation.id" :automation="automation" />

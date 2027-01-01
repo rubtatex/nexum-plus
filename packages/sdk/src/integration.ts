@@ -1,3 +1,4 @@
+import type { EntryAudio } from './audio.ts';
 import type { DeviceDescriptor, DeviceDriver, DeviceHandle } from './device.ts';
 import type { ConfigFlow, FlowContext } from './flow.ts';
 import type { JsonObject } from './json.ts';
@@ -28,6 +29,8 @@ export interface EntryContext<Data> extends Transports {
    * already known brings the same device back. Throws when the description is not acceptable.
    */
   addDevice: (descriptor: DeviceDescriptor, driver: DeviceDriver) => DeviceHandle;
+  /** Since 1.1: absent on an earlier server. */
+  readonly audio?: EntryAudio;
   /** Replaces the stored data, for example after a key was renewed. */
   saveData: (data: JsonObject) => void;
 }

@@ -1,13 +1,13 @@
 import type { Attribute, Capability } from '@nexumplus/sdk';
 import type { Auth } from '../access/accounts.ts';
-import { ceilingFor, refusalFor } from '../access/command-rights.ts';
+import { ceilingFor, programRefusalFor } from '../access/command-rights.ts';
 import { ApiError } from '../api/errors.ts';
 import { AUTOMATION_LIMITS as LIMITS } from '../api/limits.ts';
 import type { KnownDevice } from '../devices/known.ts';
 import type { Device } from '../devices/device.ts';
 import { requirePattern, requirePlayable, type Pattern } from '../devices/pattern.ts';
 import { isNumeric, requireDuration, requireValue } from '../devices/values.ts';
-import { isRange, isScript, parseDuration, parseTarget, type Action, type AutomationContent, type Condition, type Trigger } from './content.ts';
+import { isRange, isScript, parseDuration, parseTarget, startsByItself, type Action, type Condition, type RunnableContent, type Trigger } from './content.ts';
 import type { Finding } from './validate.ts';
 
 /** A capability an automation may write to. */
@@ -42,10 +42,17 @@ export interface Checked extends Uses {
 }
 
 /** Checks a content whose shape is right against the devices, and against what its owner may drive. */
-export function checkContent(content: AutomationContent, context: CheckContext): Checked {
+export function checkContent(content: RunnableContent, context: CheckContext): Checked {
   const checker = new Checker(context);
   checker.content(content);
   return checker.result;
+}
+
+/** The critical capabilities it moves away from their safe value without its author having accepted that nobody confirms. */
+export function needingPerson({ allow_critical_unattended: accepted = false }: Pick<RunnableContent, 'allow_critical_unattended'>, { drives }: Uses): string[] {
+  if (accepted === true) return [];
+  const isAccepted = (target: string) => accepted !== false && accepted.includes(target);
+  return [...drives].flatMap(([target, { critical, leavesSafe }]) => (critical && leavesSafe && !isAccepted(target) ? [target] : []));
 }
 
 /** One action, as a script asks for it. */
@@ -83,7 +90,7 @@ class Checker {
     this.#context = context;
   }
 
-  content(content: AutomationContent): void {
+  content(content: RunnableContent): void {
     const { triggers = [], conditions = [] } = content;
     for (const [index, trigger] of triggers.entries()) this.#trigger(trigger, `/triggers/${index}`);
     for (const [index, condition] of conditions.entries()) this.condition(condition, `/conditions/${index}`);
@@ -98,9 +105,9 @@ class Checker {
       const lanes = lanesOf(content.actions);
       if (lanes > 2 * LIMITS.branches) this.#fail('/actions', 'too_many', `At most ${2 * LIMITS.branches} branches run at once: this makes ${lanes}`);
     }
-    const isCritical = [...this.result.drives.values()].some(({ critical, leavesSafe }) => critical && leavesSafe);
-    if (isCritical && triggers.length > 0 && !content.allow_critical_unattended) {
-      const message = 'It moves something critical away from its safe value and can start by itself: write "allow_critical_unattended: true" to accept that nobody confirms';
+    const critical = needingPerson(content, this.result);
+    if (critical.length > 0 && startsByItself(content)) {
+      const message = `It moves something critical away from its safe value (${critical.join(', ')}) and can start by itself: accept with "allow_critical_unattended" that nobody confirms`;
       this.#fail('/triggers', 'critical_unattended', message);
     }
   }
@@ -137,6 +144,8 @@ class Checker {
       for (const [index, branch] of action.together.entries()) this.#actions(branch.actions, `${path}/together/${index}/actions`);
     } else if ('start_automation' in action) this.#automation(action.start_automation, `${path}/start_automation`);
     else if ('stop_automation' in action) this.#automation(action.stop_automation, `${path}/stop_automation`);
+    // Never skipped in silence: whoever asks must have put its actions in its place.
+    else if ('blueprint' in action) this.#fail(`${path}/blueprint`, 'invalid_value', 'A blueprint cannot be used here');
   }
 
   #set({ set: target, to, over }: Extract<Action, { set: string }>, path: string): void {
@@ -187,7 +196,7 @@ class Checker {
   #trigger(trigger: Trigger, path: string): void {
     if ('automation' in trigger) this.#automation(trigger.automation, `${path}/automation`);
     else if ('device' in trigger) this.#device(trigger.device, `${path}/device`);
-    else if (!('time' in trigger)) this.#source(trigger, path);
+    else if (!('time' in trigger || 'button' in trigger)) this.#source(trigger, path);
   }
 
   /** What a condition or a trigger looks at, and whether it can ever have what is wanted. */
@@ -219,8 +228,8 @@ class Checker {
     const capability = this.#capability(target, path, false);
     if (!capability) return;
     const { device } = parseTarget(target)!;
-    const refusal = this.#context.auth && refusalFor({ auth: this.#context.auth, device: { id: device }, capability });
-    if (refusal) this.#fail(path, refusal, `Its owner may not drive "${target}"`);
+    const refusal = programRefusalFor({ auth: this.#context.auth, device: { id: device }, capability });
+    if (refusal) this.#fail(path, refusal, refusal === 'person_only' ? `Only a person may use "${target}"` : `Its owner may not drive "${target}"`);
     const { drives } = this.result;
     drives.set(target, {
       device,

@@ -6,8 +6,12 @@ import { MIGRATIONS, type Migration } from './migrations.ts';
 import type {
   AccessTokenRecord,
   AccessTokenRepository,
+  AudioClientRecord,
+  AudioClientRepository,
   AutomationRecord,
   AutomationRepository,
+  BlueprintRecord,
+  BlueprintRepository,
   CommunityRecord,
   CommunityRepository,
   DashboardRecord,
@@ -61,6 +65,8 @@ export function openSqliteStorage(path: string): Storage {
       expiries: createExpiryRepository(db),
       dashboards: createDashboardRepository(db),
       automations: createAutomationRepository(db),
+      blueprints: createBlueprintRepository(db),
+      audioClients: createAudioClientRepository(db),
       transaction: (work) => transaction(db, work),
       backUpTo: (path) => backUp(db, path),
       compareWith: (path) => compare(db, path),
@@ -321,12 +327,13 @@ function createSessionRepository(db: DatabaseSync): SessionRepository {
 
 function createAccessTokenRepository(db: DatabaseSync): AccessTokenRepository {
   type Row = Omit<AccessTokenRecord, 'permissions' | 'restrictions'> & RestrictionColumns & { permissions: string | null };
-  const columns = `id, user_id AS userId, name, token_hash AS tokenHash, created_at AS createdAt,
+  const columns = `id, user_id AS userId, kind, name, token_hash AS tokenHash, created_at AS createdAt,
     last_used_at AS lastUsedAt, permissions, ${RESTRICTION_COLUMNS}`;
   const lists = createRestrictionLists(db, 'token');
   const toRecord = ({ onlyDevices, maxSensitivity, ...row }: Row): AccessTokenRecord => ({
     ...row,
-    permissions: row.permissions === null ? null : (JSON.parse(row.permissions) as string[]),
+    // None is stored as NULL any more: it would give nothing.
+    permissions: JSON.parse(row.permissions ?? '[]') as string[],
     restrictions: lists.read(row.id, { onlyDevices, maxSensitivity }),
   });
   const byId = query<Row>(db, `SELECT ${columns} FROM access_tokens WHERE id = ?`);
@@ -334,9 +341,9 @@ function createAccessTokenRepository(db: DatabaseSync): AccessTokenRepository {
   const byHash = query<Row>(db, `SELECT ${columns} FROM access_tokens WHERE token_hash = ?`);
   const insert = query(
     db,
-    `INSERT INTO access_tokens (id, user_id, name, token_hash, created_at, last_used_at, permissions,
+    `INSERT INTO access_tokens (id, user_id, kind, name, token_hash, created_at, last_used_at, permissions,
        only_devices, max_sensitivity, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const update = query(
     db,
@@ -348,7 +355,7 @@ function createAccessTokenRepository(db: DatabaseSync): AccessTokenRepository {
   const removeForUser = query(db, 'DELETE FROM access_tokens WHERE user_id = ?');
   const rightsOf = ({ permissions, restrictions, expiresAt }: AccessTokenRecord) =>
     [
-      permissions && JSON.stringify(permissions),
+      JSON.stringify(permissions),
       Number(restrictions.devices !== null),
       restrictions.maxSensitivity,
       expiresAt,
@@ -365,8 +372,8 @@ function createAccessTokenRepository(db: DatabaseSync): AccessTokenRepository {
       return row && toRecord(row);
     },
     insert: (token) => {
-      const { id, userId, name, tokenHash, createdAt, lastUsedAt } = token;
-      insert.run(id, userId, name, tokenHash, createdAt, lastUsedAt, ...rightsOf(token));
+      const { id, userId, kind, name, tokenHash, createdAt, lastUsedAt } = token;
+      insert.run(id, userId, kind, name, tokenHash, createdAt, lastUsedAt, ...rightsOf(token));
       lists.write(id, token.restrictions);
     },
     update: (token) => {
@@ -516,6 +523,13 @@ function createDeviceRepository(db: DatabaseSync): DeviceRepository {
   const keepAtStop = query(db, 'INSERT OR IGNORE INTO kept_at_stop (device_id, capability) VALUES (?, ?)');
   const releaseAtStop = query(db, 'DELETE FROM kept_at_stop WHERE device_id = ? AND capability = ?');
 
+  const audioTargets = query<{ deviceId: string; targets: string }>(db, 'SELECT device_id AS deviceId, targets FROM device_audio');
+  const chooseAudio = query(
+    db,
+    'INSERT INTO device_audio (device_id, targets) VALUES (?, ?) ON CONFLICT (device_id) DO UPDATE SET targets = excluded.targets',
+  );
+  const forgetAudio = query(db, 'DELETE FROM device_audio WHERE device_id = ?');
+
   const noteCeilings = (['user', 'token'] as const).map((owner) =>
     query(
       db,
@@ -572,9 +586,32 @@ function createDeviceRepository(db: DatabaseSync): DeviceRepository {
     setKeptAtStop: (deviceId, capability, isKept) => {
       (isKept ? keepAtStop : releaseAtStop).run(deviceId, capability);
     },
+    listAudioTargets: () => audioTargets.all().map(({ deviceId, targets }) => ({ deviceId, targets: JSON.parse(targets) as string[] })),
+    setAudioTargets: (deviceId, targets) => {
+      if (targets) chooseAudio.run(deviceId, JSON.stringify(targets));
+      else forgetAudio.run(deviceId);
+    },
     noteLimitable: (deviceId, capabilities) => {
       for (const note of noteCeilings) note.run(JSON.stringify(capabilities), deviceId);
     },
+  };
+}
+
+function createAudioClientRepository(db: DatabaseSync): AudioClientRepository {
+  const columns = 'id, name, user_id AS userId, created_at AS createdAt, last_seen_at AS lastSeenAt';
+  const list = query<AudioClientRecord>(db, `SELECT ${columns} FROM audio_clients ORDER BY created_at, id`);
+  const byId = query<AudioClientRecord>(db, `SELECT ${columns} FROM audio_clients WHERE id = ?`);
+  const insert = query(db, 'INSERT INTO audio_clients (id, name, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)');
+  const updateName = query(db, 'UPDATE audio_clients SET name = ? WHERE id = ?');
+  const noteSeen = query(db, 'UPDATE audio_clients SET last_seen_at = ? WHERE id = ?');
+  const remove = query(db, 'DELETE FROM audio_clients WHERE id = ?');
+  return {
+    list: () => list.all(),
+    get: (id) => byId.get(id),
+    insert: ({ id, name, userId, createdAt, lastSeenAt }) => insert.run(id, name, userId, createdAt, lastSeenAt),
+    updateName: (id, name) => updateName.run(name, id),
+    noteSeen: (id, at) => noteSeen.run(at, id),
+    delete: (id) => remove.run(id),
   };
 }
 
@@ -643,6 +680,39 @@ function createDashboardRepository(db: DatabaseSync): DashboardRepository {
     reorder: (ids) => ids.forEach((id, position) => move.run(position, id)),
     getOpening: (userId) => opening.get(userId)?.id,
     setOpening: (userId, id) => (id === null ? forget.run(userId) : choose.run(userId, id)),
+  };
+}
+
+function createBlueprintRepository(db: DatabaseSync): BlueprintRepository {
+  type Row = Omit<BlueprintRecord, 'savedBy'> & BlueprintRecord['savedBy'];
+  const list = query<Row>(
+    db,
+    `SELECT id, kind, name, content AS text, source, hash, saved_by_user_id AS userId, saved_by_user_name AS userName,
+       saved_by_token_id AS tokenId, saved_by_token_name AS tokenName, saved_at AS savedAt, created_at AS createdAt
+     FROM blueprints ORDER BY created_at, rowid`,
+  );
+  const insert = query(
+    db,
+    `INSERT INTO blueprints (kind, name, content, source, hash, saved_by_user_id, saved_by_user_name, saved_by_token_id,
+       saved_by_token_name, saved_at, created_at, id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const update = query(
+    db,
+    `UPDATE blueprints SET kind = ?, name = ?, content = ?, source = ?, hash = ?, saved_by_user_id = ?, saved_by_user_name = ?,
+       saved_by_token_id = ?, saved_by_token_name = ?, saved_at = ?, created_at = ?
+     WHERE id = ?`,
+  );
+  const remove = query(db, 'DELETE FROM blueprints WHERE id = ?');
+  const write = (statement: typeof insert, { id, kind, name, text, source, hash, savedBy, savedAt, createdAt }: BlueprintRecord) => {
+    const { userId, userName, tokenId, tokenName } = savedBy;
+    statement.run(kind, name, text, source, hash, userId, userName, tokenId, tokenName, savedAt, createdAt, id);
+  };
+  return {
+    list: () => list.all().map(({ userId, userName, tokenId, tokenName, ...row }) => ({ ...row, savedBy: { userId, userName, tokenId, tokenName } })),
+    insert: (blueprint) => write(insert, blueprint),
+    update: (blueprint) => write(update, blueprint),
+    delete: (id) => remove.run(id),
   };
 }
 

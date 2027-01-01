@@ -1,7 +1,7 @@
 import type { Capability, CapabilityValue } from '@nexumplus/sdk';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Accounts, Auth } from '../access/accounts.ts';
-import { ceilingFor, refusalFor, requireDrivable } from '../access/command-rights.ts';
+import { ceilingFor, programRefusalFor, refusalFor, requireDrivable } from '../access/command-rights.ts';
 import type { CeilingSource } from '../access/refusals.ts';
 import { ApiError } from '../api/errors.ts';
 import type { CallerLimit, Device } from './device.ts';
@@ -76,6 +76,9 @@ export interface CommandOrigin {
   run: string;
 }
 
+/** Which program asks, when it is not directly a person or an API token: the run of an automation, or the MCP endpoint. */
+export type ProgramOrigin = CommandOrigin | 'mcp';
+
 /** The kinds of things asked of a device. */
 export type CommandKind = 'command' | 'pattern' | 'pattern_end';
 
@@ -109,6 +112,8 @@ export interface CommandObserver {
 /** What is being asked, until it is done or refused. */
 interface Attempt extends Omit<RefusedCommand, 'code' | 'requested'> {
   given: Auth;
+  /** Not directly a person nor an API token: some capabilities are refused to it. */
+  isProgram: boolean;
   value?: CapabilityValue | undefined;
   accepted?: AcceptedCommand;
 }
@@ -119,6 +124,7 @@ interface Drive {
   readonly capability: Capability;
   /** What a pattern changes along with it. */
   readonly companions: readonly string[];
+  readonly isProgram: boolean;
   /** As it is at the moment. */
   auth: Auth;
 }
@@ -163,13 +169,13 @@ export class Commands {
   }
 
   /** Resolves once the command has left, or was replaced by a later one. Rejects with an `ApiError`. */
-  execute(given: Auth, command: Command, origin?: CommandOrigin): Promise<CommandResult> {
+  execute(given: Auth, command: Command, origin?: ProgramOrigin): Promise<CommandResult> {
     const { device, capability, value } = command;
-    return this.#attempt({ kind: 'command', given, device, capability, value, automation: origin }, (attempt) => this.#execute(attempt, command));
+    return this.#attempt({ kind: 'command', given, device, capability, value, ...toRoad(origin) }, (attempt) => this.#execute(attempt, command));
   }
 
   async #execute(attempt: Attempt, command: Command): Promise<CommandResult> {
-    const { auth, device, capability } = this.#find(attempt.given, command);
+    const { auth, device, capability } = this.#find(attempt.given, command, attempt.isProgram);
     this.#options.requireRunning({ device, capability, value: command.value ?? null });
     const requested = requireValue(capability, command.value ?? null);
     const durationMs = requireDuration(capability, command.durationMs);
@@ -185,7 +191,7 @@ export class Commands {
       durationMs: durationMs ?? null,
     };
     this.#publish(attempt, auth, summary);
-    const limit = this.#startDrive({ auth, device, capability, companions: [] });
+    const limit = this.#startDrive({ auth, device, capability, companions: [], isProgram: attempt.isProgram });
     try {
       const delivery = await device.submit(capability, applied, durationMs, limit);
       return { ...summary, limited: limitedBy !== null, delivery };
@@ -195,18 +201,20 @@ export class Commands {
   }
 
   /** Resolves once the pattern has begun. It plays until it ends, or until anything replaces it. */
-  play(given: Auth, command: PlayCommand, origin?: CommandOrigin): Promise<PlayResult> {
+  play(given: Auth, command: PlayCommand, origin?: ProgramOrigin): Promise<PlayResult> {
     const { device, capability } = command;
-    return this.#attempt({ kind: 'pattern', given, device, capability, automation: origin }, (attempt) => this.#play(attempt, command));
+    return this.#attempt({ kind: 'pattern', given, device, capability, ...toRoad(origin) }, (attempt) => this.#play(attempt, command));
   }
 
   async #play(attempt: Attempt, command: PlayCommand): Promise<PlayResult> {
-    const { auth, device, capability } = this.#find(attempt.given, command);
+    // Whoever starts it, a pattern then goes on by itself.
+    const isProgram = true;
+    const { auth, device, capability } = this.#find(attempt.given, command, isProgram);
     this.#options.requireRunning();
     const playable = requirePlayable(capability);
     const pattern = requirePattern(playable, command.pattern, (key) => device.findCapability(key));
     const companions = Object.keys(pattern.points[0]!.with ?? {});
-    for (const key of companions) requireDrivable({ auth, device, capability: device.findCapability(key)! });
+    for (const key of companions) requireDrivable({ auth, device, capability: device.findCapability(key)! }, isProgram);
     if (!device.available) throw new ApiError(409, 'device_unavailable', 'The device is unreachable');
 
     const { points, durationMs, loop } = pattern;
@@ -230,26 +238,26 @@ export class Commands {
     const played = { points: points.length, loop, ...(companions.length > 0 && { with: companions }) };
     const summary = { device: device.id, capability: capability.key, requested: null, applied: null };
     this.#publish(attempt, auth, { ...summary, limitedBy, durationMs, pattern: played }, values);
-    const limit = this.#startDrive({ auth, device, capability, companions });
+    const limit = this.#startDrive({ auth, device, capability, companions, isProgram });
     const delivery = await device.play(playable, pattern, limit);
     const limited = limitedBy !== null;
     return { device: device.id, capability: capability.key, limited, limitedBy, durationMs, loop, delivery };
   }
 
   /** Ends a pattern and goes to the safe value, if there is one. Does nothing when none plays. */
-  endPattern(given: Auth, command: Omit<PlayCommand, 'pattern'>, origin?: CommandOrigin): Promise<void> {
+  endPattern(given: Auth, command: Omit<PlayCommand, 'pattern'>, origin?: ProgramOrigin): Promise<void> {
     const { device, capability } = command;
-    return this.#attempt({ kind: 'pattern_end', given, device, capability, automation: origin }, (attempt) => this.#endPattern(attempt, command));
+    return this.#attempt({ kind: 'pattern_end', given, device, capability, ...toRoad(origin) }, (attempt) => this.#endPattern(attempt, command));
   }
 
   async #endPattern(attempt: Attempt, command: Omit<PlayCommand, 'pattern'>): Promise<void> {
-    const { auth, device, capability } = this.#find(attempt.given, command);
+    const { auth, device, capability } = this.#find(attempt.given, command, attempt.isProgram);
     if (!device.isPlaying(capability.key)) return;
     this.#options.requireRunning();
     const value = capability.safeValue;
     const summary = { device: device.id, capability: capability.key, requested: value, applied: value };
     this.#publish(attempt, auth, { ...summary, limitedBy: null, durationMs: null });
-    this.#startDrive({ auth, device, capability, companions: [] });
+    this.#startDrive({ auth, device, capability, companions: [], isProgram: attempt.isProgram });
     await device.endPattern(capability);
   }
 
@@ -290,12 +298,13 @@ export class Commands {
   #find(
     given: Auth,
     command: { device: string; capability: string },
+    isProgram: boolean,
   ): { auth: Auth; device: Device; capability: Capability } {
     const auth = this.#options.accounts.renew(given);
     const device = this.#options.devices.get(command.device);
     const capability = device.findCapability(command.capability);
     if (!capability) throw new ApiError(404, 'unknown_capability', 'This device has no such capability');
-    requireDrivable({ auth, device, capability });
+    requireDrivable({ auth, device, capability }, isProgram);
     return { auth, device, capability };
   }
 
@@ -396,6 +405,11 @@ export class Commands {
   }
 }
 
+const toRoad = (origin: ProgramOrigin | undefined): Pick<Attempt, 'isProgram' | 'automation'> => ({
+  isProgram: origin !== undefined,
+  automation: origin === 'mcp' ? undefined : origin,
+});
+
 /** What this caller gets of a value, and whose ceiling lowered it. */
 function lower(
   target: { auth: Auth; device: Device; capability: Capability },
@@ -408,9 +422,10 @@ function lower(
   return { applied, limitedBy: applied === value ? null : ceiling.source };
 }
 
-function isStillAllowed({ auth, device, capability, companions }: Drive): boolean {
+function isStillAllowed({ auth, device, capability, companions, isProgram }: Drive): boolean {
+  const refusalOf = isProgram ? programRefusalFor : refusalFor;
   return [capability.key, ...companions].every((key) => {
     const current = device.findCapability(key);
-    return current !== undefined && refusalFor({ auth, device, capability: current }) === null;
+    return current !== undefined && refusalOf({ auth, device, capability: current }) === null;
   });
 }

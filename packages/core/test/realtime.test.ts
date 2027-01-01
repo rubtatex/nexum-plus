@@ -104,7 +104,7 @@ describe('WebSocket', () => {
     const { id } = await onboard(server);
     const { secret } = server.accounts.createAccessToken(
       server.accounts.openSession(server.accounts.getUser(id)).auth,
-      { name: 'Phone' },
+      { kind: 'api', name: 'Phone', permissions: ['system.view'] },
     );
     const client = await connect(server);
     client.send({ type: 'auth', token: secret });

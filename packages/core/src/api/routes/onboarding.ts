@@ -2,7 +2,7 @@ import type { ApiContext, App } from '../context.ts';
 import { startBrowserSession } from '../browser-session.ts';
 import { ErrorSchema, IdentitySchema, OnboardingBody, OnboardingStatusSchema } from '../schemas.ts';
 
-export function registerOnboardingRoutes(app: App, { accounts }: ApiContext): void {
+export function registerOnboardingRoutes(app: App, { accounts, networkName }: ApiContext): void {
   app.get(
     '/onboarding',
     {
@@ -10,10 +10,11 @@ export function registerOnboardingRoutes(app: App, { accounts }: ApiContext): vo
       schema: {
         tags: ['onboarding'],
         summary: 'Tell whether the first administrator must be created',
+        description: 'Also gives the name of the server on the local network, which it announces there.',
         response: { 200: OnboardingStatusSchema, '4xx': ErrorSchema },
       },
     },
-    () => ({ needed: accounts.needsOnboarding() }),
+    () => ({ needed: accounts.needsOnboarding(), networkName: networkName.status }),
   );
 
   app.post(

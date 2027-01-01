@@ -13,7 +13,7 @@ import { migrate, openSqliteStorage } from '../src/storage/sqlite.ts';
 import type { Storage } from '../src/storage/storage.ts';
 import { toLocalGitHub } from '../src/store/github.ts';
 import { startFakeGitHub } from './fake-github.ts';
-import { browser, connect, onboard, signInAs, startTestServer, withToken } from './helpers.ts';
+import { API_PERMISSIONS, browser, connect, onboard, signInAs, startTestServer, withToken } from './helpers.ts';
 import { BAD_ARCHIVES, GitHubFolder, MANIFEST, packSample, SAMPLE, toEntries, writeSamples } from './store-samples.ts';
 
 const error = (status: number, code: string) => ({ status, body: { error: { code } } });
@@ -690,30 +690,29 @@ describe('looking for later versions', () => {
     expect(github.fake.requests).toHaveLength(count);
   });
 
-  it('keeps the last good list when the index is gone, wrong, or for a later server', async () => {
-    for (const [content, state] of [
-      [undefined, 'unreachable'],
-      ['<html>', 'invalid'],
-      ['{"schemaVersion":2}', 'unsupported'],
-      [' '.repeat(1024 * 1024 + 1), 'invalid'],
-    ] as const) {
-      const github = await startGitHub();
-      const storage = openSqliteStorage(':memory:');
-      onTestFinished(() => storage.close());
-      const first = await startStore(github, { storage });
-      await first.send('GET', '/store');
-      await first.server.store.settled();
-      expect((await first.send('GET', '/store')).body).toMatchObject({ index: { state: 'ok', ignored: 0, source: INDEX } });
-      await first.server.app.close();
+  // One test each: together they came close to the time a test may take.
+  it.each([
+    ['gone', undefined, 'unreachable'],
+    ['not JSON', '<html>', 'invalid'],
+    ['for a later server', '{"schemaVersion":2}', 'unsupported'],
+    ['too large', ' '.repeat(1024 * 1024 + 1), 'invalid'],
+  ] as const)('keeps the last good list when the index is %s', async (_case, content, state) => {
+    const github = await startGitHub();
+    const storage = openSqliteStorage(':memory:');
+    onTestFinished(() => storage.close());
+    const first = await startStore(github, { storage });
+    await first.send('GET', '/store');
+    await first.server.store.settled();
+    expect((await first.send('GET', '/store')).body).toMatchObject({ index: { state: 'ok', ignored: 0, source: INDEX } });
+    await first.server.app.close();
 
-      if (content === undefined) rmSync(join(github.folder.path, 'index.json'));
-      else github.folder.write('index.json', content);
-      const second = await startStore(github, { storage, data: first.data, cookie: first.cookie });
-      await second.send('POST', '/store/check');
-      await second.server.store.settled();
-      expect((await second.send('GET', '/store')).body).toMatchObject({ index: { state, readAt: expect.any(String) } });
-      expect(await second.read()).toMatchObject({ source: 'listed', repository: SAMPLE });
-    }
+    if (content === undefined) rmSync(join(github.folder.path, 'index.json'));
+    else github.folder.write('index.json', content);
+    const second = await startStore(github, { storage, data: first.data, cookie: first.cookie });
+    await second.send('POST', '/store/check');
+    await second.server.store.settled();
+    expect((await second.send('GET', '/store')).body).toMatchObject({ index: { state, readAt: expect.any(String) } });
+    expect(await second.read()).toMatchObject({ source: 'listed', repository: SAMPLE });
   });
 
   it('shows the integrations of the server even if the index was never there', async () => {
@@ -725,6 +724,22 @@ describe('looking for later versions', () => {
     const { body } = await send('GET', '/store');
     expect(body.index).toMatchObject({ state: 'unreachable', readAt: null });
     expect(body.integrations).toContainEqual(expect.objectContaining({ id: 'virtual', source: 'official', repository: null }));
+  });
+
+  it('tells where to report a bug, whether it is installed or not', async () => {
+    const github = await startGitHub();
+    const { server, send, install, read } = await startStore(github);
+    await send('GET', '/store');
+    await server.store.settled();
+    const issuesUrl = `https://github.com/${SAMPLE}/issues`;
+    expect(await read()).toMatchObject({ version: null, issuesUrl });
+    expect(await install()).toMatchObject({ version: '1.0.0', issuesUrl });
+    expect(await read('virtual')).toMatchObject({ source: 'official', issuesUrl: 'https://github.com/rubtatex/nexum-plus/issues' });
+    // What the data holds is not trusted either.
+    server.store.close();
+    const { storage } = server;
+    storage.community.save({ ...storage.community.get(ID)!, repository: 'https://evil.example/a' });
+    expect(await read()).toMatchObject({ version: '1.0.0', issuesUrl: null });
   });
 
   it('never leaves this process unless an address is given', async () => {
@@ -786,7 +801,7 @@ describe('who may', () => {
       expect((await anyone(method, path, body)).status, path).toBe(401);
     }
 
-    const made = await send('POST', '/auth/tokens', { name: 'script' });
+    const made = await send('POST', '/auth/tokens', { kind: 'api', name: 'script', permissions: API_PERMISSIONS });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     const token = withToken(server, made.body.token);
     expect((await token('GET', '/store')).status).toBe(200);

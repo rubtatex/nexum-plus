@@ -182,6 +182,13 @@
   }
 }
 
+/* Vuetify shifts the whole page to block its scrolling: the header, the general stop and its notice would leave the screen. */
+html.v-overlay-scroll-blocked {
+  position: static;
+  height: auto;
+  overflow: hidden;
+}
+
 /* A dialog takes the focus itself when nothing in it can: it is not a control to outline. */
 .v-overlay__content:focus-visible {
   outline: none;

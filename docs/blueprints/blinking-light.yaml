@@ -1,0 +1,32 @@
+# An example for the demo device of the integration "virtual": nothing real is driven.
+blueprint:
+  name: Blinking light
+  description: Switches something on and off a few times, and leaves it off.
+  kind: actions
+  author: Nexum+
+  inputs:
+    light:
+      name: Light
+      type: capability
+      kind: toggle
+    times:
+      name: How many times
+      type: number
+      min: 1
+      max: 100
+      step: 1
+      default: 3
+    pause:
+      name: Pause
+      type: duration
+      min: 200ms
+      max: 1m
+      default: 1s
+
+actions:
+  - repeat: !input times
+    actions:
+      - { set: !input light, to: true }
+      - wait: !input pause
+      - { set: !input light, to: false }
+      - wait: !input pause

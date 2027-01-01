@@ -53,7 +53,7 @@ describe('what is said of an update', () => {
 
   it('is a right of the system that no access token can have', () => {
     expect(groupPermissions().find(({ subject }) => subject === 'system')?.permissions).toEqual(['system.view', 'system.manage', 'system.update']);
-    expect(TOKEN_PERMISSIONS).not.toContain('system.update');
+    expect(TOKEN_PERMISSIONS.api).not.toContain('system.update');
   });
 });
 

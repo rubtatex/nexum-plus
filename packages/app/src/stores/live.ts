@@ -2,7 +2,7 @@ import type { TopicState } from '@nexumplus/core/api-types';
 import { defineStore } from 'pinia';
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch, type ComputedRef } from 'vue';
 import { serverClock } from '../api/server-clock.ts';
-import { LiveSocket, type SocketRequest } from '../api/socket.ts';
+import { LiveSocket, type AudioMessage, type SocketRequest } from '../api/socket.ts';
 import { useSessionStore } from './session.ts';
 
 /** Shorter interruptions are not worth telling the user about. */
@@ -16,6 +16,8 @@ export const useLiveStore = defineStore('live', () => {
   /** The version that answers. Another object for each connection, even when it is the same. */
   const server = shallowRef<{ version: string }>();
 
+  const audioListeners = new Set<(message: AudioMessage) => void>();
+
   const socket = new LiveSocket({
     onSnapshot: applySnapshot,
     onPatch: applyPatch,
@@ -25,6 +27,7 @@ export const useLiveStore = defineStore('live', () => {
     },
     onIdentity: session.accept,
     onServer: (version) => (server.value = { version }),
+    onAudio: (message) => audioListeners.forEach((listener) => listener(message)),
     // Signed out elsewhere, or the account is over: ask who we are, and come back if still allowed.
     onUnauthenticated: () =>
       void session.refresh().then(() => {
@@ -80,11 +83,17 @@ export const useLiveStore = defineStore('live', () => {
     };
   }
 
+  /** Returns the function that ends it. */
+  function onAudio(listener: (message: AudioMessage) => void): () => void {
+    audioListeners.add(listener);
+    return () => void audioListeners.delete(listener);
+  }
+
   const request = (message: SocketRequest) => socket.request(message);
 
   const retryNow = () => socket.retryNow();
 
-  return { topics, connected, isOffline, server, subscribe, request, retryNow, applySnapshot, applyPatch };
+  return { topics, connected, isOffline, server, subscribe, request, onAudio, retryNow, applySnapshot, applyPatch };
 });
 
 /** Follows a topic for as long as the calling component lives. Undefined until the first values. */

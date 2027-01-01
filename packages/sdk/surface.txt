@@ -1,4 +1,4 @@
-@nexumplus/sdk 1.0.0
+@nexumplus/sdk 1.1.0
 .: index.ts
 ./card: card.ts
 ./pack: pack.ts
@@ -31,6 +31,52 @@ export interface TarEntry {
     isExecutable?: boolean;
 }
 export declare function createTar(entries: readonly TarEntry[]): Buffer;
+
+// audio.d.ts
+import type { Readable } from 'node:stream';
+import type { DeviceHandle } from './device.ts';
+export interface AudioFormat {
+    encoding: 's16le';
+    sampleRate: number;
+    channels: number;
+}
+export interface Sound {
+    format: AudioFormat;
+    samples: Readable;
+}
+export type AudioErrorCode = 'no_output' | 'failed';
+export declare class AudioError extends Error {
+    readonly code: AudioErrorCode;
+    constructor(code: AudioErrorCode, message: string);
+}
+export interface SoundHandle {
+    stop: () => Promise<void>;
+    readonly ended: Promise<void>;
+}
+export interface OutputSound {
+    readonly format: AudioFormat;
+    openSamples: () => Readable;
+    getUrl: (peer?: string) => string;
+}
+export interface OutputPlayback {
+    stop: () => void | Promise<void>;
+    readonly ended: Promise<void>;
+}
+export interface AudioOutput {
+    key: string;
+    name: string;
+    play: (sound: OutputSound) => OutputPlayback | Promise<OutputPlayback>;
+}
+export interface AudioOutputHandle {
+    readonly id: string;
+    setAvailable: (isAvailable: boolean) => void;
+    rename: (name: string) => void;
+    remove: () => void;
+}
+export interface EntryAudio {
+    play: (device: DeviceHandle, sound: Sound) => SoundHandle;
+    addOutput: (output: AudioOutput) => AudioOutputHandle;
+}
 
 // blocks.d.ts
 export type DeviceCard = BlockCard | CustomCard;
@@ -173,6 +219,7 @@ interface CapabilityBase {
     linkLoss?: LinkLossBehaviour;
     isStopOptional?: boolean;
     isAdjustable?: boolean;
+    isPersonOnly?: boolean;
 }
 export interface LevelCapability extends CapabilityBase {
     kind: 'level';
@@ -239,6 +286,7 @@ export interface DeviceDescriptor {
     capabilities?: Capability[];
     cards?: DeviceCard[];
     minCommandIntervalMs?: number;
+    playsAudio?: boolean;
 }
 export interface DriverCommand {
     capability: string;
@@ -361,6 +409,7 @@ export interface FlowContext extends Transports {
 export {};
 
 // index.d.ts
+export * from './audio.ts';
 export * from './blocks.ts';
 export * from './device.ts';
 export * from './flow.ts';
@@ -375,6 +424,7 @@ export * from './serial-ports.ts';
 export * from './transports.ts';
 
 // integration.d.ts
+import type { EntryAudio } from './audio.ts';
 import type { DeviceDescriptor, DeviceDriver, DeviceHandle } from './device.ts';
 import type { ConfigFlow, FlowContext } from './flow.ts';
 import type { JsonObject } from './json.ts';
@@ -396,6 +446,7 @@ export interface EntryContext<Data> extends Transports {
     readonly log: Logger;
     readonly signal: AbortSignal;
     addDevice: (descriptor: DeviceDescriptor, driver: DeviceDriver) => DeviceHandle;
+    readonly audio?: EntryAudio;
     saveData: (data: JsonObject) => void;
 }
 export type Teardown = () => void | Promise<void>;
@@ -526,6 +577,34 @@ export declare function toPortReference({ path, vendorId, productId, serialNumbe
 export declare function findPort<Port extends SerialPortReference>(ports: readonly Port[], wanted: string | SerialPortReference): Port | undefined;
 export declare function toPortOptions(ports: readonly SerialPortInfo[]): Option[];
 
+// testing/fake-audio.d.ts
+import type { AudioFormat, AudioOutput, AudioOutputHandle, EntryAudio, OutputPlayback, Sound, SoundHandle } from '../audio.ts';
+import type { DeviceHandle } from '../device.ts';
+export declare class FakeSound {
+    #private;
+    readonly deviceId: string;
+    readonly format: AudioFormat;
+    readonly handle: SoundHandle;
+    isStopped: boolean;
+    constructor(device: DeviceHandle, { format, samples }: Sound);
+    get heard(): Buffer;
+    fail(error: Error): void;
+}
+export declare class FakeOutput {
+    #private;
+    readonly output: AudioOutput;
+    name: string;
+    isAvailable: boolean;
+    constructor(output: AudioOutput);
+    play(samples: Buffer, format?: AudioFormat): Promise<OutputPlayback>;
+}
+export declare class FakeAudio implements EntryAudio {
+    readonly sounds: FakeSound[];
+    readonly outputs: Map<string, FakeOutput>;
+    play(device: DeviceHandle, sound: Sound): SoundHandle;
+    addOutput(output: AudioOutput): AudioOutputHandle;
+}
+
 // testing/fake-bluetooth.d.ts
 import { type BluetoothCharacteristic, type BluetoothConnection, type BluetoothDevice, type BluetoothTransport } from '../transports.ts';
 import { FakeLink } from './fake-link.ts';
@@ -625,6 +704,7 @@ export declare class FakeSerial implements SerialTransport {
 }
 
 // testing/index.d.ts
+export * from './fake-audio.ts';
 export * from './fake-bluetooth.ts';
 export * from './fake-serial.ts';
 export * from './texts.ts';

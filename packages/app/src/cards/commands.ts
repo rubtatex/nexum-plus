@@ -92,7 +92,8 @@ export function useCardCommands(options: CardCommandOptions): (command: CardComm
     };
     refuse();
     const driver = driverOf(key);
-    if (needsConfirmation(capability, driver.target.value ?? options.value(key), value)) {
+    // The card is a program: only an answer tells that a person is behind.
+    if (capability.isPersonOnly || needsConfirmation(capability, driver.target.value ?? options.value(key), value)) {
       // One question at a time: what is confirmed must be what was read.
       if (isAsking) throw cancelled();
       isAsking = true;

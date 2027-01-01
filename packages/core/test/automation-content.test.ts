@@ -19,6 +19,7 @@ triggers:
     becomes: available
   - automation: other
     ends: any
+  - button: Go
 conditions:
   - any:
       - { after: "20:00", before: "06:00" }
@@ -56,6 +57,16 @@ actions:
 `;
 
 describe('the text of an automation', () => {
+  it('has one button at most, with a short text', () => {
+    const triggers = (list: string) => codesOf(`triggers: [${list}]\nactions: [{ wait: 1s }]`);
+    expect(triggers('{ button: true }')).toEqual([]);
+    expect(triggers(`{ button: ${'x'.repeat(40)} }`)).toEqual([]);
+    expect(triggers(`{ button: ${'x'.repeat(41)} }`)).toEqual([['invalid_value', '/triggers/0/button', 1]]);
+    expect(triggers('{ button: false }')).toEqual([['invalid_value', '/triggers/0/button', 1]]);
+    expect(triggers('{ button: Go, days: [mon] }')).toEqual([['unknown_key', '/triggers/0/days', 1]]);
+    expect(triggers('{ button: Go }, { time: "10:00" }, { button: true }')).toEqual([['too_many', '/triggers/2', 1]]);
+  });
+
   it('may say everything the format has', () => {
     const { content, problems } = readText(FULL);
     expect(problems).toEqual([]);

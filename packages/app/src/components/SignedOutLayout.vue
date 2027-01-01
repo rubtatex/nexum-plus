@@ -3,8 +3,8 @@ import { useI18n } from 'vue-i18n';
 import BrandWordmark from '../brand/BrandWordmark.vue';
 import PreferencesMenu from './PreferencesMenu.vue';
 
-/** Language, administrator, name, integrations. */
-const SETUP_STEPS = 4;
+/** Language, administrator, sound, name, integrations. */
+const SETUP_STEPS = 5;
 
 /** The number of a step of the guided setup is shown above the title. */
 defineProps<{ title: string; step?: number; wide?: boolean; hideLanguage?: boolean }>();

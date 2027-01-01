@@ -131,16 +131,18 @@ export function registerAuthRoutes(app: App, { accounts }: ApiContext): void {
         tags: ['auth'],
         summary: 'Create an access token, with your own rights or less',
         description:
-          'What is absent is copied from what you hold at the moment. Refused with `exceeds_own_rights` beyond ' +
-          'that. If you hold less later, so does the token. It never manages accounts, even with `users.manage`.',
+          'An `api` token is for this API and the WebSocket (`mcp_token_only` for the other kind), an `mcp` token for `/mcp` ' +
+          '(`api_token_not_for_mcp`). At least one permission has to be given, and an MCP token only holds what the MCP tools ' +
+          'use (`permission_not_for_mcp`). Restrictions and expiry are your own when absent. Refused with `exceeds_own_rights` ' +
+          'beyond what you hold. If you hold less later, so does the token. It never manages accounts, even with `users.manage`.',
         body: CreateAccessTokenBody,
         response: { 201: CreatedAccessTokenSchema, '4xx': ErrorSchema },
       },
     },
     (request, reply) => {
       const auth = requireAuth(request);
-      const { name, permissions } = request.body;
-      const { secret, record } = accounts.createAccessToken(auth, { name, permissions, ...toGrant(request.body) });
+      const { kind, name, permissions } = request.body;
+      const { secret, record } = accounts.createAccessToken(auth, { kind, name, permissions, ...toGrant(request.body) });
       reply.code(201);
       return { token: secret, accessToken: toAccessToken(record, auth.user, accounts) };
     },

@@ -7,6 +7,8 @@ import {
   newTrigger,
   read,
   TRIGGER_KINDS,
+  triggerKindOf,
+  usesBlueprint,
   type ConditionKind,
   type TriggerKind,
 } from '../../../automations/content.ts';
@@ -14,6 +16,7 @@ import { icons } from '../../../brand/icons.ts';
 import { useRuleEditor } from '../../../composables/rule-editor.ts';
 import { useRuleText } from '../../../composables/rule-text.ts';
 import CheckItem from '../../CheckItem.vue';
+import AcceptedControls from './AcceptedControls.vue';
 import ActionList from './ActionList.vue';
 import AddMenu from './AddMenu.vue';
 import ConditionEditor from './ConditionEditor.vue';
@@ -33,12 +36,17 @@ const listAt = (path: string) => {
 };
 const triggers = computed(() => listAt('/triggers'));
 const conditions = computed(() => listAt('/conditions'));
-const triggerKinds = computed(() => TRIGGER_KINDS.map((value) => ({ value, title: t(`editor.triggerKinds.${value}`), icon: icons.trigger })));
+const hasButton = computed(() => triggers.value.some((trigger) => triggerKindOf(trigger) === 'button'));
+/** There is one button at most. */
+const triggerKinds = computed(() => TRIGGER_KINDS.filter((kind) => kind !== 'button' || !hasButton.value).map((value) => ({ value, title: t(`editor.triggerKinds.${value}`), icon: icons.trigger })));
 const conditionKinds = computed(() => CONDITION_KINDS.map((value) => ({ value, title: t(`editor.conditionKinds.${value}`), icon: icons.condition })));
 const modes = computed(() => (['ignore', 'restart'] as const).map((value) => ({ value, title: t(`editor.whenRunningChoices.${value}`) })));
-const hasTriggers = computed(() => triggers.value.length > 0);
+/** Conditions and options say nothing of a button. */
+const hasTriggers = computed(() => triggers.value.some((trigger) => triggerKindOf(trigger) !== 'button'));
 /** They only say something about a trigger, but never hide what is written. */
 const hasOptions = computed(() => ['when_running', 'allow_critical_unattended'].some((key) => read(rules.content, `/${key}`) !== undefined));
+/** What a blueprint does may change: its critical controls are accepted one by one. */
+const isByName = computed(() => usesBlueprint(rules.content) || Array.isArray(read(rules.content, '/allow_critical_unattended')));
 </script>
 
 <template>
@@ -46,7 +54,7 @@ const hasOptions = computed(() => ['when_running', 'allow_critical_unattended'].
     <ProblemsAt path="" />
     <section class="part">
       <h2 class="card-title">{{ t('editor.triggers') }}</h2>
-      <p v-if="!hasTriggers" class="muted ma-0">{{ t('editor.noTrigger') }}</p>
+      <p v-if="triggers.length === 0" class="muted ma-0">{{ t('editor.noTrigger') }}</p>
       <ul v-else class="items">
         <RuleItem v-for="(trigger, index) in triggers" :key="index" :path="`/triggers/${index}`" :icon="icons.trigger" :title="say.trigger(trigger)">
           <TriggerFields :path="`/triggers/${index}`" />
@@ -85,7 +93,9 @@ const hasOptions = computed(() => ['when_running', 'allow_critical_unattended'].
           @update:model-value="(mode) => rules.set('/when_running', mode)"
         />
       </RuleField>
+      <AcceptedControls v-if="isByName" />
       <CheckItem
+        v-else
         :model-value="read(rules.content, '/allow_critical_unattended') === true"
         :label="t('editor.unattended')"
         :disabled="rules.locked"

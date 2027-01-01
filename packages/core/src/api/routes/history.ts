@@ -17,10 +17,10 @@ import {
   SeriesSchema,
   UpdateHistorySettingsBody,
 } from '../history-schemas.ts';
+import { invalidRange, readLogPage, toMs } from '../log-page.ts';
 import { ErrorSchema } from '../schemas.ts';
-import { toHistorySettings, toLogPage, toPoints, toSeries } from '../serialize.ts';
+import { toHistorySettings, toPoints, toSeries } from '../serialize.ts';
 
-const LINES = { default: 50, max: 200 };
 const POINTS = { default: 300, min: 10, max: 2_000 };
 
 /** Whoever may read reads everything, whatever devices they are restricted to. */
@@ -46,20 +46,14 @@ export function registerHistoryRoutes(app: App, { history }: ApiContext): void {
       },
     },
     async ({ query }) => {
-      const { limit, before, kind, outcome, from, to, ...ids } = query;
-      const range = { from: toMs(from), to: toMs(to) };
-      if ((range.from ?? -Infinity) > (range.to ?? Infinity)) throw invalidRange('from must not be after to');
-      const count = limit === undefined ? LINES.default : Number(limit);
-      if (count > LINES.max) throw invalidRange(`limit must be at most ${LINES.max}`);
-      const page = await history.readLines({
-        ...ids,
-        ...range,
-        limit: count,
+      const { limit, before, kind, outcome, ...rest } = query;
+      return readLogPage(history, {
+        ...rest,
+        limit: limit === undefined ? undefined : Number(limit),
         before: before === undefined ? undefined : Number(before),
         kinds: kind === undefined ? undefined : [kind].flat(),
         outcomes: outcome === undefined ? undefined : [outcome].flat(),
       });
-      return toLogPage(page);
     },
   );
 
@@ -168,16 +162,4 @@ function requireReader(request: FastifyRequest): Auth {
   const auth = requireAuth(request);
   if (!auth.permissions.has('history.view')) throw new ApiError(403, 'forbidden', 'Needs the permission history.view');
   return auth;
-}
-
-const invalidRange = (message: string) => new ApiError(400, 'invalid_range', message);
-
-function toMs(time: string): number;
-function toMs(time: string | undefined): number | undefined;
-function toMs(time: string | undefined): number | undefined {
-  if (time === undefined) return undefined;
-  const ms = Date.parse(time);
-  // A leap second is a valid time that cannot be read.
-  if (Number.isNaN(ms)) throw invalidRange(`${time} is not a time`);
-  return ms;
 }

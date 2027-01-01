@@ -38,6 +38,8 @@ export interface DeviceOptions {
   adjustments: AdjustmentRecord[];
   /** Capabilities a general stop leaves as they are. */
   keptAtStop: string[];
+  /** Where it is heard; null: where the server is by default. */
+  audioTargets: string[] | null;
   /** Live values, under the keys described in `docs/architecture.md`. */
   topic: TopicWriter;
   timeouts?: DeviceTimeouts | undefined;
@@ -66,6 +68,9 @@ export class Device {
   readonly #topic: TopicWriter;
   readonly #limits: Map<string, LimitRecord>;
   readonly #keptAtStop: Set<string>;
+  #audioTargets: string[] | null;
+  /** What each output does with its latest sound, for those with something to tell. */
+  readonly #soundStates = new Map<string, string>();
   readonly #outputs = new Map<string, Output>();
   readonly #attributes = new Map<string, AttributeValue>();
   #name: string;
@@ -93,6 +98,7 @@ export class Device {
     this.#name = record.name;
     this.#limits = new Map(options.limits.map((limit) => [limit.capability, limit]));
     this.#keptAtStop = new Set(options.keptAtStop);
+    this.#audioTargets = options.audioTargets;
     this.#adjustments = new Map(options.adjustments.map((adjustment) => [adjustment.capability, adjustment]));
     this.#declared = options.descriptor;
     this.#descriptor = adjustDescriptor(options.descriptor, this.#adjustments);
@@ -387,6 +393,35 @@ export class Device {
     else this.#keptAtStop.delete(key);
     const capability = this.findCapability(key);
     if (capability) this.#publishStopSetting(capability);
+  }
+
+  get audioTargets(): string[] | null {
+    return this.#audioTargets;
+  }
+
+  setAudioTargets(targets: string[] | null): void {
+    this.#audioTargets = targets;
+    this.renewRevision();
+  }
+
+  /** `state` is null once there is nothing to tell. */
+  setSoundState(output: string, state: string | null): void {
+    if (state === null) {
+      this.#soundStates.delete(output);
+      this.#topic.delete(`sound.${output}`);
+    } else {
+      this.#soundStates.set(output, state);
+      this.#topic.set(`sound.${output}`, state);
+    }
+  }
+
+  clearSoundStates(): void {
+    for (const output of [...this.#soundStates.keys()]) this.setSoundState(output, null);
+  }
+
+  /** Nothing plays any more: only what failed is left to tell. */
+  settleSoundStates(): void {
+    for (const [output, state] of [...this.#soundStates]) if (state === 'starting' || state === 'playing') this.setSoundState(output, null);
   }
 
   /**

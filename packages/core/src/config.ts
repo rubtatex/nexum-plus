@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { HOST_NAME } from './access/hosts.ts';
 import { GITHUB, toLocalGitHub, type GitHubAddresses } from './store/github.ts';
-import { parseCoordinates, type Repository } from './store/repository.ts';
+import { parseCoordinates, PROJECT_REPOSITORY, type Repository } from './store/repository.ts';
 
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
@@ -28,7 +28,6 @@ export interface Config {
 
 const RAW_FILES = 'https://raw.githubusercontent.com/';
 const DEFAULT_INDEX = 'rubtatex/nexum-plus-store';
-const DEFAULT_REPOSITORY = 'rubtatex/nexum-plus';
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const port = Number(env.NEXUM_PORT || 8642);
@@ -52,7 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 
   const fakeGitHub = env.NEXUM_DEV_GITHUB ? readLocalOrigin(env.NEXUM_DEV_GITHUB) : null;
 
-  const updateRepository = parseCoordinates(env.NEXUM_UPDATE_REPOSITORY || DEFAULT_REPOSITORY);
+  const updateRepository = env.NEXUM_UPDATE_REPOSITORY ? parseCoordinates(env.NEXUM_UPDATE_REPOSITORY) : PROJECT_REPOSITORY;
   if (!updateRepository) throw new Error(`NEXUM_UPDATE_REPOSITORY must be owner/name, got "${env.NEXUM_UPDATE_REPOSITORY}"`);
 
   return {

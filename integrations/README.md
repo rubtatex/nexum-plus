@@ -197,6 +197,46 @@ trap: inflation, heat, a lock).
 - `isAdjustable: true` is for what you cannot judge, such as the outputs of a device that people build. Declare the most
   cautious `safeValue` and `sensitivity`: whoever configures the device may choose others. `stop` is then required, and
   must use the `safeValues` it receives.
+- `isPersonOnly: true` is for what no program may do by itself, such as re-arming after an emergency stop. A signed-in person and an API
+  token may send it; automations, patterns and AI assistants are refused (`person_only`). Its `safeValue` is `null`, as the server never sends
+  it. It is there since the SDK 1.1: an earlier server refuses the description, so leave the capability out when the entry has no `audio`.
+
+## Sound
+
+`audio` of the entry plays sounds and brings outputs. It is there since the SDK 1.1: look whether it is, as an earlier server has none.
+
+```ts
+const voice = addDevice({ ...DESCRIPTOR, playsAudio: true }, driver);
+const sound = audio.play(voice, { format: { encoding: 's16le', sampleRate: 22_050, channels: 1 }, samples: engine.stdout });
+await sound.ended;
+```
+
+- Do not ask where a sound is heard: users choose it, for the server and for each device that declares `playsAudio`.
+- `samples` is read as it is heard, so write it as it comes. `ended` rejects with an `AudioError` when it was heard nowhere, or with the error of
+  `samples`. When `ended` settles, what makes the samples has to be stopped.
+- An output plays one sound at a time: yours takes the place of what it plays, whichever device that comes from, and the next one takes the
+  place of yours. `ended` then resolves, as after a stop, once yours has nowhere left to play.
+- The general stop ends your sounds. Bound by yourself what could go on for ever.
+
+An output is a speaker, or anything that plays:
+
+```ts
+const output = audio.addOutput({
+  key: 'kitchen',
+  name: 'Kitchen',
+  play: async ({ getUrl }) => {
+    await speaker.playUrl(getUrl(speaker.address));
+    return { ended: speaker.waitUntilIdle(), stop: () => speaker.stop() };
+  },
+});
+```
+
+- `getUrl` is for a device that fetches by itself: a WAV it reads without signing in, only while this sound lasts. Give the address of the device, so
+  that it gets one it can reach. `openSamples` is for a link of your own.
+- `ended` resolves once it was heard, not once it was sent. `stop` has one second.
+- One sound at a time: `play` is called once the former one was stopped, or had its second. A `stop` that comes late, because `play` took long
+  to answer, must not end the sound that followed.
+- `setAvailable(false)` when it cannot be reached. Outputs disappear with the entry.
 
 ## Patterns
 
@@ -298,12 +338,14 @@ await core.close();
 - `FakeSerial`: `plug`, `unplug` for a cable that is pulled; on a port, `written`, `send`, `peer`, `writeError`.
 - `FakeBluetooth`: `add` a peripheral with its characteristics, `turnOff` the adapter; on a peripheral, `writes`,
   `onWrite`, `values`, `notify`, `lose` for a lost link, `isInRange`, `connectError`.
+- `FakeAudio` stands for `audio`: `sounds` that were played, with what they held, and `outputs`, to ask one to play. With the real server,
+  `FakeAudioSystem` of `@nexumplus/core/testing` is a machine with sound outputs: `startTestCore({ …, audio: { system } })`.
 - `textsOf(manifest, descriptor, ...steps)` lists every text to translate: compare with the files, as `virtual` does.
 - Worth a test for each integration: a device that does not answer, one that is not the right one, a link lost while
   something runs, the general stop with its bytes on the wire, and the values of a frame.
 
 The fakes do what the documentation of a device says. Only the device tells whether it is true: until it has been
-tried on one, say so in the description of the integration.
+tried on one, say so in the documentation of the integration, not in its description.
 
 ## Publishing a community integration
 

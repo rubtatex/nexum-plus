@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Problem } from '../src/api/types.ts';
 import { MIGRATIONS } from '../src/storage/migrations.ts';
 import { migrate, openSqliteStorage } from '../src/storage/sqlite.ts';
-import { DESCRIPTOR, FakeBox, FIXTURES, LEVEL, startWithBoxes, useBoxes } from './fake-integration.ts';
+import { DESCRIPTOR, DOSE, FakeBox, FIXTURES, LEVEL, REARM, startWithBoxes, useBoxes } from './fake-integration.ts';
 import { browser, connect, signInAs, startTestServer, withToken, type TestServer } from './helpers.ts';
 
 const LOCK: Capability = {
@@ -60,6 +60,21 @@ const later = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 afterEach(() => vi.useRealTimers());
 
 const user = (server: TestServer, id: string, changes: object) => server.accounts.updateUser('system', id, changes);
+
+describe('a button', () => {
+  it('names the start by hand, and starts nothing by itself', async () => {
+    const { add, start, look, send } = await setUp();
+    const made = await add('triggers: [{ button: Good night }]\nconditions: [{ capability: fake_box.light, is: true }]\nactions: [{ set: fake_box.lock, to: true }, { wait: 1s }]');
+    // Something critical needs no word from its author: a person is there.
+    expect(made).toMatchObject({ triggers: 0, startLabel: 'Good night', startRefusal: null, problems: [], confirm: [{ capability: 'lock' }] });
+    await later(60_000);
+    expect(look()).toMatchObject({ running: false, run: null });
+    expect((await start()).status).toBe(200);
+    expect(look()).toMatchObject({ running: true, startedBy: 'user' });
+    const { body } = await send('PUT', '/automations/auto/content', { revision: made.revision, text: 'triggers: [{ button: true }, { time: "10:00" }]\nactions: [{ wait: 1s }]' });
+    expect(body).toMatchObject({ triggers: 1, startLabel: null });
+  });
+});
 
 describe('a run', () => {
   it('shows what it does and what comes next, and does it', async () => {
@@ -403,6 +418,7 @@ describe('the owner of an automation', () => {
     const { server, send, cookie, start, sent, look } = await setUp();
     vi.useRealTimers();
     const { body } = await send('POST', '/auth/tokens', {
+      kind: 'api',
       name: 'editor',
       permissions: ['devices.view', 'devices.control', 'automations.manage'],
       restrictions: { ceilings: [{ device: 'fake_box', capability: 'level', max: 10 }] },
@@ -429,6 +445,67 @@ describe('the owner of an automation', () => {
     expect(look('private')).toMatchObject({ running: false });
     expect(log()).toEqual(['not_a_starter private']);
     expect((await send('GET', '/automations/private')).body.startRefusal).toBeNull();
+  });
+});
+
+describe('what only a person may do', () => {
+  const newPersonal = (isPersonOnly = true) => {
+    const box = new FakeBox({ capabilities: [...DESCRIPTOR.capabilities!, { ...REARM, isPersonOnly }, { ...DOSE, isPersonOnly }] });
+    box.stop = async () => 'confirmed';
+    return box;
+  };
+
+  it('cannot be saved in an automation, by any action', async () => {
+    const { send, sent } = await setUp([newPersonal()]);
+    const actions = [
+      '{ act: fake_box.rearm }',
+      '{ act: fake_box.rearm, optional: true }',
+      '{ set: fake_box.dose, to: 5 }',
+      '{ set: fake_box.dose, to: 5, over: 10s }',
+      '{ play: fake_box.dose, points: [{ at: 0s, value: 1 }, { at: 1s, value: 5 }] }',
+      '{ end_pattern: fake_box.dose }',
+      '{ repeat: 2, actions: [{ act: fake_box.rearm }] }',
+    ];
+    for (const action of actions) {
+      const response = await send('POST', '/automations', { name: 'Auto', text: `actions: [${action}]` });
+      expect(response, action).toMatchObject({ status: 400, body: { error: { code: 'invalid_automation' } } });
+      expect(response.body.error.problems, action).toContainEqual(expect.objectContaining({ severity: 'error', code: 'person_only' }));
+    }
+    const script = 'uses: { drives: [fake_box.rearm] }\nscript: |\n  await act("fake_box.rearm");\n';
+    expect((await send('POST', '/automation-check', { text: script })).body).toMatchObject({ valid: false, problems: [{ code: 'person_only', path: '/uses/drives/0' }] });
+    expect(sent()).toEqual([]);
+  });
+
+  it('may still be looked at when it has a value', async () => {
+    const { add } = await setUp([newPersonal()]);
+    await add('triggers: [{ capability: fake_box.dose, above: 5 }]\nactions: [{ set: fake_box.light, to: true }]');
+  });
+
+  it('is refused at the start and during a run, once a new description says so', async () => {
+    const box = newPersonal(false);
+    const { add, start, look, sent } = await setUp([box]);
+    await add('actions: [{ set: fake_box.light, to: true }, { wait: 10s }, { act: fake_box.rearm }]');
+    expect((await start()).status).toBe(200);
+    await later(1_000);
+    box.handle.describe(newPersonal().descriptor);
+    await later(10_000);
+    expect(look()).toMatchObject({ running: false, result: 'failed', errorCode: 'person_only' });
+    expect((await start()).status).toBe(409);
+    expect(sent().filter(([key]) => key === 'rearm')).toEqual([]);
+  });
+
+  it('is refused to a run by the commands themselves', async () => {
+    const box = newPersonal();
+    const { server, userId } = await setUp([box]);
+    const { auth } = server.accounts.openSession(server.accounts.getUser(userId));
+    const origin = { id: 'auto', run: 'run' };
+    const target = { device: 'fake_box', capability: 'dose' };
+    const pattern = { points: [{ atMs: 0, value: 1 }, { atMs: 1_000, value: 5 }] };
+    await expect(server.commands.execute(auth, { device: 'fake_box', capability: 'rearm' }, origin)).rejects.toMatchObject({ code: 'person_only' });
+    await expect(server.commands.execute(auth, { ...target, value: 5 }, origin)).rejects.toMatchObject({ code: 'person_only' });
+    await expect(server.commands.play(auth, { ...target, pattern }, origin)).rejects.toMatchObject({ code: 'person_only' });
+    await expect(server.commands.endPattern(auth, target, origin)).rejects.toMatchObject({ code: 'person_only' });
+    expect(box.sent).toEqual([]);
   });
 });
 
@@ -514,7 +591,7 @@ describe('a capability moved by hand', () => {
   it('counts whoever moves it: a token too, and through a pattern', async () => {
     const { server, send, add, start, look } = await setUp();
     vi.useRealTimers();
-    const { body } = await send('POST', '/auth/tokens', { name: 'phone' });
+    const { body } = await send('POST', '/auth/tokens', { kind: 'api', name: 'phone', permissions: ['devices.control'] });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
     await add(TEXT);
     await start();

@@ -18,9 +18,10 @@ const KINDS: Record<(typeof COMPARED)[number], Kind> = {
     table: 'devices',
     name: 'name',
     ignored: ['descriptor', 'created_at'],
-    parts: [['device_limits', 'device_id'], ['device_adjustments', 'device_id'], ['kept_at_stop', 'device_id']],
+    parts: [['device_limits', 'device_id'], ['device_adjustments', 'device_id'], ['kept_at_stop', 'device_id'], ['device_audio', 'device_id']],
   },
   automations: { table: 'automations', name: 'name', ignored: ['saved_at', 'created_at', 'owner_user_name'], parts: [['automation_roles', 'automation_id']] },
+  blueprints: { table: 'blueprints', name: 'name', ignored: ['saved_at', 'created_at', 'saved_by_user_id', 'saved_by_user_name', 'saved_by_token_id', 'saved_by_token_name'] },
   dashboards: { table: 'dashboards', name: 'name', parts: [['dashboard_roles', 'dashboard_id']] },
   integrations: { table: 'community_integrations', name: 'name', ignored: ['previous'], where: 'current IS NOT NULL' },
   entries: { table: 'entries', name: 'title', ignored: ['discovered', 'created_at'] },
@@ -31,7 +32,7 @@ const KINDS: Record<(typeof COMPARED)[number], Kind> = {
 };
 
 /** Settings someone chose. The others are what the server remembers for itself. */
-const CHOSEN_SETTINGS = ['installation-name', 'history', 'store-automatic-check', 'update-automatic-check'];
+const CHOSEN_SETTINGS = ['installation-name', 'history', 'store-automatic-check', 'update-automatic-check', 'audio-default'];
 const CHOICES = ['enabled_integrations', 'opening_dashboards', 'ignored_discoveries'];
 
 /** Compares with a copy that may be of an earlier format: only what both have counts. */

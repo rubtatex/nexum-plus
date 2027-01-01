@@ -1,7 +1,10 @@
 import type { SerialPeer } from '@nexumplus/sdk/testing';
 import { answerLines } from '@nexumplus/sdk/testing';
 
-/** Behaves as the protocol says: every command is answered with the whole status, values doubled. */
+/**
+ * Behaves as the protocol says: every command is answered with the whole status, values doubled. Like the
+ * real one, it takes any number.
+ */
 export class Fake2b {
   battery = 612;
   a = 0;
@@ -38,6 +41,9 @@ export class Fake2b {
         break;
       case 'M':
         this.mode = value;
+        break;
+      case 'K':
+        this.a = this.b = 0;
         break;
       case 'H':
       case 'L':

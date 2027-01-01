@@ -153,6 +153,7 @@ interface Preview {
 const SEEN_WITH: Record<(typeof COMPARED)[number], Permission> = {
   devices: 'devices.view',
   automations: 'devices.view',
+  blueprints: 'automations.manage',
   dashboards: 'dashboards.edit',
   integrations: 'integrations.manage',
   entries: 'integrations.manage',

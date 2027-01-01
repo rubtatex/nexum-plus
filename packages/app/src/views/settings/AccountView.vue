@@ -6,6 +6,7 @@ import type { VForm } from 'vuetify/components';
 import { icons } from '../../brand/icons.ts';
 import TokenDialog from '../../components/access/TokenDialog.vue';
 import TokenText from '../../components/access/TokenText.vue';
+import BrowserSound from '../../components/audio/BrowserSound.vue';
 import ConfirmDialog from '../../components/ConfirmDialog.vue';
 import LabeledField from '../../components/LabeledField.vue';
 import MoreMenu from '../../components/MoreMenu.vue';
@@ -105,6 +106,8 @@ async function revokeTarget(): Promise<void> {
       <v-btn type="submit" color="primary" :loading="change.busy.value">{{ t('account.changePassword') }}</v-btn>
     </v-form>
   </v-card>
+
+  <BrowserSound class="mb-4" />
 
   <v-card class="card">
     <div class="d-flex align-center justify-space-between flex-wrap ga-3">

@@ -8,7 +8,7 @@ import {
 } from '@nexumplus/sdk';
 import type { BoxLink } from './box-link.ts';
 import { toCapabilities, toCommand } from './descriptor.ts';
-import { LOW_POWER, READ_STATUS, type Status } from './protocol.ts';
+import { LOW_POWER, OUTPUTS_OFF, READ_STATUS, type Status } from './protocol.ts';
 
 /** While someone looks, counted from the last answer. */
 const WATCHED_POLL_MS = 175;
@@ -26,6 +26,8 @@ export class Box {
   readonly #told = new Map<string, CapabilityValue>();
   #isWatched = false;
   #failures = 0;
+  /** Stops under way. */
+  #stops = 0;
   #timer: NodeJS.Timeout | undefined;
 
   /** `status` was just read: nothing is sent to a box that comes back. */
@@ -60,17 +62,29 @@ export class Box {
     return actual === value ? 'confirmed' : 'sent';
   }
 
-  /** One command does it all. The answer tells whether it did; otherwise each channel is told. */
+  /**
+   * One command turns both channels off, and in the high range a second one selects the low range. Each answer
+   * tells whether that was enough; otherwise each channel is told.
+   */
   async stop(): Promise<Delivery> {
     let error: unknown;
-    for (const line of [LOW_POWER, 'A0', 'B0', READ_STATUS]) {
-      try {
-        const status = await this.#run((link) => link.exchangeNow(line));
-        this.#tell(status);
-        if (status.a === 0 && status.b === 0 && status.power === 'low') return 'confirmed';
-      } catch (reason) {
-        error = reason;
+    this.#stops += 1;
+    try {
+      for (const line of [OUTPUTS_OFF, LOW_POWER, 'A0', 'B0', READ_STATUS]) {
+        // Everything that stops has left: asking a silent box again would only take time.
+        if (line === READ_STATUS && this.#failures >= MAX_FAILURES) break;
+        try {
+          const status = await this.#run((link) => link.exchangeNow(line));
+          this.#tell(status);
+          if (status.a === 0 && status.b === 0 && status.power === 'low') return 'confirmed';
+        } catch (reason) {
+          error = reason;
+        }
       }
+    } finally {
+      this.#stops -= 1;
+      this.#closeIfSilent();
+      this.#planPoll();
     }
     throw error instanceof Error ? error : new Error('The box did not go to zero');
   }
@@ -101,8 +115,7 @@ export class Box {
     } catch (error) {
       if (error instanceof TransportError && link === this.#link) {
         this.#failures += 1;
-        // The port is there but the box no longer answers: start again from the beginning.
-        if (this.#failures >= MAX_FAILURES) void this.#connection?.close();
+        this.#closeIfSilent();
       }
       throw error;
     } finally {
@@ -110,10 +123,15 @@ export class Box {
     }
   }
 
-  /** Every answer is a status, so nothing is asked while commands go through. */
+  /** The port is there but the box no longer answers: start again from the beginning, once a stop has sent it all. */
+  #closeIfSilent(): void {
+    if (this.#failures >= MAX_FAILURES && this.#stops === 0) void this.#connection?.close();
+  }
+
+  /** Every answer is a status, so nothing is asked while commands go through, nor in the middle of a stop. */
   #planPoll(): void {
     clearTimeout(this.#timer);
-    if (!this.#link) return;
+    if (!this.#link || this.#stops > 0) return;
     const isUrgent = this.#isWatched || this.#failures > 0;
     this.#timer = setTimeout(() => {
       this.#run((link) => link.exchange(READ_STATUS)).then(

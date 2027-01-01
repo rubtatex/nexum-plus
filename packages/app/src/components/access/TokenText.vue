@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useFormat } from '../../composables/format.ts';
 import { useGrantText } from '../../composables/grant-text.ts';
 
-/** What an access token gives at the moment, until when, and when it was last used. */
+/** The kind of an access token, what it gives at the moment, until when, and when it was last used. */
 const props = defineProps<{ token: AccessToken }>();
 
 const { t } = useI18n();
@@ -30,6 +30,7 @@ const permissions = computed(() => {
   <div class="text">
     <div class="font-weight-bold">{{ token.name }}</div>
     <div class="muted metas">
+      <span>{{ t(`account.tokenKinds.${token.kind}`) }}</span>
       <span v-for="part in [...permissions, ...grantText.restrictions(effective.restrictions)]" :key="part">{{ part }}</span>
     </div>
     <div class="muted metas">

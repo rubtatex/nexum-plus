@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 /** Opaque 256-bit secret. The prefix only helps people and secret scanners recognise it. */
-export function generateSecret(prefix: 'nxs' | 'nxt'): string {
+export function generateSecret(prefix: 'nxs' | 'nxt' | 'nxa'): string {
   return `${prefix}_${randomBytes(32).toString('base64url')}`;
 }
 

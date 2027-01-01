@@ -91,6 +91,8 @@ export const useSafetyStore = defineStore('safety', () => {
     }),
   );
   const pending = computed(() => outcomes.value.some(({ outcome }) => outcome === 'pending'));
+  /** A device may still be running: what the notice shows with a warning. */
+  const incomplete = computed(() => outcomes.value.some(({ outcome }) => outcome === 'not_sent' || outcome === 'unconfirmed'));
 
   /** Until it is known that there is no device, there may be something to stop. */
   const canStop = computed(() => session.can('safety.stop') && devices.summaries?.size !== 0);
@@ -127,7 +129,7 @@ export const useSafetyStore = defineStore('safety', () => {
     await live.request({ type: 'command', device, capability, value });
   }
 
-  return { active, stoppedAt, stoppedBy, outcomes, kept, pending, canStop, stopError, stop, release, open };
+  return { active, stoppedAt, stoppedBy, outcomes, kept, pending, incomplete, canStop, stopError, stop, release, open };
 });
 
 function textOf(value: unknown): string | null {

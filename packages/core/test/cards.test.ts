@@ -196,7 +196,7 @@ describe('the module of a custom card', () => {
     expect((await get(MODULE, {})).statusCode).toBe(401);
     const { cookie } = await signInAs(server, 'viewer');
     expect((await get(MODULE, { cookie })).statusCode).toBe(200);
-    const { token } = (await browser(server, cookie)('POST', '/auth/tokens', { name: 'x', permissions: ['system.view'] })).body;
+    const { token } = (await browser(server, cookie)('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions: ['system.view'] })).body;
     expect(await withToken(server, token)('GET', MODULE)).toMatchObject(refused(403, 'forbidden'));
 
     await send('PATCH', '/integrations/fake', { enabled: false });

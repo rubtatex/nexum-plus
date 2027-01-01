@@ -4,6 +4,8 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import HistorySettings from '../../components/history/HistorySettings.vue';
 import LabeledField from '../../components/LabeledField.vue';
+import McpCard from '../../components/system/McpCard.vue';
+import NetworkNameCard from '../../components/system/NetworkNameCard.vue';
 import UpdateCard from '../../components/system/UpdateCard.vue';
 import { useAction } from '../../composables/action.ts';
 import { useFormat } from '../../composables/format.ts';
@@ -97,6 +99,10 @@ const bar = { color: 'primary', bgColor: 'surface-variant', bgOpacity: 1, height
 
   <!-- A version just started does not open the file before it is sure to stay. -->
   <HistorySettings v-if="session.can('history.view')" :key="String(update.status?.settling === true)" class="mb-4" />
+
+  <NetworkNameCard v-if="session.can('system.manage')" class="mb-4" />
+
+  <McpCard v-if="session.can('system.manage')" class="mb-4" />
 
   <v-alert v-if="error" type="error" :text="error" />
   <v-card v-if="info" class="card">

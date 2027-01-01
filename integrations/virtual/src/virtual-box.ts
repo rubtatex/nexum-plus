@@ -80,6 +80,11 @@ export class VirtualBox {
     return { [key]: value };
   }
 
+  changeBattery(): ReportedValues['attributes'] {
+    this.#battery = 100;
+    return this.#measureOnce();
+  }
+
   measure(report: (attributes: Record<string, AttributeValue>) => void): () => void {
     const measureOnce = () => {
       if (this.#isReachable) report(this.#measureOnce());

@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 const ALL: Permission[] = ['devices.view', 'safety.stop', 'integrations.manage', 'system.view', 'system.update'];
-const PAGES = ['home', 'devices', 'automations', 'integrations', 'system', 'users', 'account'];
+const PAGES = ['home', 'devices', 'automations', 'settings', 'integrations', 'system', 'users', 'account'];
 
 interface Options {
   update?: UpdateState;

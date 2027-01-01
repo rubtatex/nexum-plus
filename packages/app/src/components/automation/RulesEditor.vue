@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { nextTick, useTemplateRef, watch } from 'vue';
+import { isLinked } from '../../automations/content.ts';
 import type { AutomationEditor } from '../../automations/editor.ts';
 import { provideRuleEditor } from '../../composables/rule-editor.ts';
+import { useBlueprints } from '../../stores/blueprints.ts';
+import LinkedBody from './rules/LinkedBody.vue';
 import RulesBody from './rules/RulesBody.vue';
 
-/** The rules of an automation, drawn. */
+/** The rules of an automation, drawn, or what the blueprint it was made from asks for. */
 const props = defineProps<{ editor: AutomationEditor }>();
+// Their names, for the actions that are not open.
+useBlueprints();
 const root = useTemplateRef<HTMLElement>('root');
 
 async function follow(path: string, by?: -1 | 1): Promise<void> {
@@ -30,5 +35,8 @@ watch(
 </script>
 
 <template>
-  <div ref="root"><RulesBody /></div>
+  <div ref="root">
+    <LinkedBody v-if="isLinked(editor.content)" />
+    <RulesBody v-else />
+  </div>
 </template>

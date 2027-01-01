@@ -6,7 +6,7 @@
 [![Raspberry Pi and Debian, 64-bit](https://img.shields.io/badge/runs%20on-Raspberry%20Pi%20%C2%B7%20Debian%2064--bit-c51a4a?logo=raspberrypi&logoColor=white)](https://rubtatex.github.io/nexum-plus-docs/guide/what-it-is.html#what-it-runs-on)
 [![Node.js 26](https://img.shields.io/badge/Node.js-26-5fa04e?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](https://vuejs.org)
-[![Status: not released yet](https://img.shields.io/badge/status-not%20released%20yet-e0a100)](#status)
+[![Status: in development](https://img.shields.io/badge/status-in%20development-e0a100)](#status)
 
 [What it does](#what-it-does) · [Install](#install) · [Devices](#devices) · [Safety](#safety) · [Write an integration](#write-an-integration) · [API](#api) · [Development](#development) · **[Documentation](https://rubtatex.github.io/nexum-plus-docs/)**
 
@@ -14,7 +14,7 @@
 
 <p align="center">
   <img src="docs/readme/dashboard.png" alt="The home dashboard on a computer: a simulated four-channel box with its limits, and the red Stop everything button" width="75%">
-  <img src="docs/readme/phone.png" alt="The same dashboard on a phone" width="22.8%">
+  <img src="docs/readme/phone.png" alt="The same dashboard on a phone" width="21.6%">
 </p>
 
 <p align="center"><sub>The home dashboard with a simulated device, on a computer and on a phone.</sub></p>
@@ -56,23 +56,27 @@ flowchart LR
 - **Stop everything**: one button, on every page, stops all devices and refuses commands until someone releases it.
 - **Dashboards**: made by themselves at first, then yours to arrange, one or several.
 - **Automations**: rules made in a visual editor or written in YAML, and scripts in JavaScript. Several run at the same
-  time, and each shows the step under way and the next one, with the values it drew at random.
+  time, and each shows the step under way and the next one, with the values it drew at random. Blueprints let you use an
+  automation that someone shared: you only fill in your devices and your values.
 - **Accounts and rights**: roles, and for each account or access token the devices it may drive, its own ceilings and an
   expiry date.
 - **Log and history**: who sent which command, and the curves of what devices measured.
+- **Sound where you choose**: a voice or a beep is heard on the server, in a browser, or on a speaker that an integration
+  brings.
+- **AI assistants**: an MCP server, off until you turn it on, lets an assistant see and drive devices within the rights of
+  the MCP token you give it, a kind of token that works nowhere else. It can stop everything, never release the stop.
 - **Community integrations**: support for more devices installs from the interface, without touching the server.
 - **Updates itself** from the interface. If the new version does not start, the previous one comes back with its data.
 
-<img src="docs/readme/automation.png" alt="An automation that runs: the wait under way with its time left, and the next step with the value drawn for it" width="820">
+<img src="docs/readme/automation.png" alt="An automation that runs: the step under way with its time left, and the next step with the duration drawn for it" width="688">
 
 <sub>An automation that runs: the step under way, and the next one with the value it drew.</sub>
 
 ## Status
 
 > [!WARNING]
-> **Not released yet.** No version is published, so the install command below does not work for now.
-> The installer and the updates were tried on one Raspberry Pi 4 under Debian 13. The official integrations were written
-> from the documentation of the devices and tried against simulated ones: **none has driven real hardware yet**.
+> **In development.** Nexum+ may have bugs. Before any real use, try everything with the device off the body: each
+> control, your limits, and **Stop everything**.
 
 ## Install
 
@@ -109,7 +113,7 @@ Official integrations come with the server and are turned off until you enable t
 | [Erostek ET-312](https://rubtatex.github.io/nexum-plus-docs/integrations/et312.html) | ET-312 and ET-312B, e-stim | Serial cable |
 | [SlvCtrl+ components](https://rubtatex.github.io/nexum-plus-docs/integrations/slvctrl-components.html) | Open-hardware components with their own board | USB |
 | [ZC95](https://rubtatex.github.io/nexum-plus-docs/integrations/zc95.html) | E-stim box | Serial port |
-| [Voices](https://rubtatex.github.io/nexum-plus-docs/integrations/voices.html) | Speech, on the audio output of the server | |
+| [Voices](https://rubtatex.github.io/nexum-plus-docs/integrations/voices.html) | Speech, on the audio outputs you choose | |
 | [Virtual device](https://rubtatex.github.io/nexum-plus-docs/integrations/virtual.html) | Nothing: it simulates a box, to try the interface | |
 
 Another device may have a community integration in the
@@ -177,11 +181,11 @@ export default defineIntegration({
 ## API
 
 Everything the interface does goes through the same API, under `/api/v1`: REST for commands, one WebSocket for what
-changes. Another program signs in with an access token, which carries its own rights and limits. Each server describes
+changes. Another program signs in with an API token, which carries the rights you tick and its own limits. Each server describes
 its API in `/api/v1/openapi.json`.
 
 ```sh
-curl -X POST http://raspberrypi.local/api/v1/safety/stop -H "Authorization: Bearer $TOKEN"
+curl -X POST http://nexum.local/api/v1/safety/stop -H "Authorization: Bearer $TOKEN"
 ```
 
 See the **[API guide](https://rubtatex.github.io/nexum-plus-docs/develop/api.html)** and the

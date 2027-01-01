@@ -1,0 +1,62 @@
+# An example for the demo device of the integration "virtual": nothing real is driven.
+blueprint:
+  name: Evening waves
+  description: Rises slowly to a level, goes up and down around it, then comes back to nothing.
+  kind: automation
+  author: Nexum+
+  inputs:
+    channel:
+      name: Channel
+      type: capability
+      kind: level
+      unit: '%'
+    highest:
+      name: Highest level
+      type: number
+      min: 1
+      max: 60
+      unit: '%'
+      default: 20
+    lowest:
+      name: Lowest level between two waves
+      type: number
+      min: 0
+      max: 60
+      unit: '%'
+      default: 5
+    waves:
+      name: Number of waves
+      type: number
+      min: 1
+      max: 50
+      step: 1
+      default: 5
+    rise:
+      name: Length of a rise
+      type: duration
+      min: 1s
+      max: 5m
+      default: 10s
+    evening:
+      name: Starts at
+      type: time
+      default: '21:30'
+
+triggers:
+  - time: !input evening
+  - button: Make waves
+actions:
+  - repeat: !input waves
+    actions:
+      - set: !input channel
+        to: !input highest
+        over: !input rise
+        note: Up
+      - wait: 2s
+      - set: !input channel
+        to: !input lowest
+        over: !input rise
+        note: Down
+  - set: !input channel
+    to: 0
+    over: 5s

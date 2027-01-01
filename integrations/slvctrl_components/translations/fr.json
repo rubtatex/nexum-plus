@@ -1,6 +1,6 @@
 {
   "SlvCtrl+ components": "Composants SlvCtrl+",
-  "Open-hardware components with their own board, over USB. Not tried on a real component yet.": "Composants en matériel libre avec leur propre carte, en USB. Pas encore essayé sur un vrai composant.",
+  "Open-hardware components with their own board, over USB.": "Composants en matériel libre avec leur propre carte, en USB.",
   "Where is the component plugged in?": "Où le composant est-il branché ?",
   "Port": "Port",
   "No free serial port": "Aucun port série libre",

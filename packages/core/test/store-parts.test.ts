@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { GITHUB, GitHub, toLocalGitHub, type GitHubOptions } from '../src/store/github.ts';
 import { parseIndex } from '../src/store/index-file.ts';
-import { parseAddress, parseCoordinates } from '../src/store/repository.ts';
+import { parseAddress, parseCoordinates, toIssuesUrl } from '../src/store/repository.ts';
 import { toPlainLines } from '../src/store/texts.ts';
 import { INTEGRATION_RULES, unpack, type UnpackLimits } from '../src/store/unpack.ts';
 import { compareVersions } from '../src/store/versions.ts';
@@ -47,6 +47,13 @@ describe('an address', () => {
       expect(() => parseAddress(text), text).toThrow(expect.objectContaining({ code: 'invalid_repository' }));
     }
     expect(parseCoordinates('https://github.com/a/b')).toBeUndefined();
+  });
+
+  it('of the issues is only made from owner/name', () => {
+    expect(toIssuesUrl('some-one/some.thing_2')).toBe('https://github.com/some-one/some.thing_2/issues');
+    for (const text of ['', 'a', 'a/b/c', 'a/..', '../b', 'a/b?c', 'a/b#c', 'a/b\n', 'a@c/b', 'https://github.com/a/b', 'javascript:alert(1)', '//evil/a', '"/b']) {
+      expect(toIssuesUrl(text), text).toBeNull();
+    }
   });
 });
 

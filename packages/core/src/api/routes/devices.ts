@@ -7,6 +7,7 @@ import type { CommandKind } from '../../devices/commands.ts';
 import type { Device } from '../../devices/device.ts';
 import { deviceTopic } from '../../devices/registry.ts';
 import type { ApiContext, App } from '../context.ts';
+import { AudioTargetsBody } from '../audio-schemas.ts';
 import {
   AdjustmentBody,
   CommandBody,
@@ -25,12 +26,13 @@ import { ApiError } from '../errors.ts';
 import { ErrorSchema } from '../schemas.ts';
 import { toDevice as serialize } from '../serialize.ts';
 
-export function registerDeviceRoutes(app: App, { devices, commands, integrations, cards, state }: ApiContext): void {
+export function registerDeviceRoutes(app: App, { devices, commands, integrations, cards, state, audio }: ApiContext): void {
   const toDevice = (device: Device, auth: Auth) => serialize(device, auth, cards);
 
   /** The log also tells of those refused to someone who may drive nothing: they never reach the commands. */
   const noteForbidden = (kind: CommandKind) => async (request: FastifyRequest, _reply: unknown, error: Error) => {
-    if (!request.auth || request.auth.permissions.has('devices.control') || !(error instanceof ApiError)) return;
+    if (!request.auth || !(error instanceof ApiError)) return;
+    if (request.auth.permissions.has('devices.control') && error.code !== 'mcp_token_only') return;
     const { id, capability = null } = request.params as { id: string; capability?: string };
     commands.noteRefused(request.auth, { kind, device: id, capability, requested: null, code: error.code });
   };
@@ -165,6 +167,24 @@ export function registerDeviceRoutes(app: App, { devices, commands, integrations
   );
 
   app.put(
+    '/devices/:id/audio',
+    {
+      config: { access: 'devices.configure' },
+      schema: {
+        tags: ['devices'],
+        summary: 'Choose where a device is heard',
+        description:
+          'Only for a device that makes sound (`no_sound`). From its next sound on. `unknown_output` (400) for an output that is ' +
+          'neither there nor chosen already.',
+        params: DeviceParams,
+        body: AudioTargetsBody,
+        response: { 200: DeviceSchema, '4xx': ErrorSchema },
+      },
+    },
+    (request) => toDevice(audio.setDeviceTargets(request.params.id, request.body.targets), requireAuth(request)),
+  );
+
+  app.put(
     '/devices/:id/adjustments/:capability',
     {
       config: { access: 'devices.configure' },
@@ -204,7 +224,7 @@ export function registerDeviceRoutes(app: App, { devices, commands, integrations
           'For a `level` or a `position`. Answers once it has begun. The server plays it, under the same limits ' +
           'as commands, until it ends or until a command, another pattern or a stop replaces it. A level then ' +
           'keeps its last value. `pattern.<capability>` in the live topic of the device tells that it plays. ' +
-          'Errors: those of a command, `not_playable` and `invalid_pattern`.',
+          'Errors: those of a command, `not_playable`, `invalid_pattern` and `person_only`.',
         params: DeviceParams,
         body: PatternBody,
         response: { 200: PatternResultSchema, '4xx': ErrorSchema, '5xx': ErrorSchema },

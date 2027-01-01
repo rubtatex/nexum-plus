@@ -1,7 +1,8 @@
 import { SENSITIVITIES } from '@nexumplus/sdk';
 import { Type } from 'typebox';
-import { PERMISSIONS } from '../access/permissions.ts';
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, USERNAME_PATTERN } from './limits.ts';
+import { PERMISSIONS, TOKEN_KINDS } from '../access/permissions.ts';
+import { NETWORK_NAME_STATES } from '../system/network-name.ts';
+import { NETWORK_NAME_MAX_LENGTH, NETWORK_NAME_PATTERN, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, USERNAME_PATTERN } from './limits.ts';
 
 const strict = { additionalProperties: false };
 
@@ -59,10 +60,10 @@ export const ErrorSchema = Type.Object({
       Type.String({ description: 'Which part of the body is wrong, as a JSON pointer such as `/sections/0/cards/2`' }),
     ),
     problems: Type.Optional(
-      Type.Array(ProblemSchema, { description: 'Only with the code `invalid_automation`: everything that is wrong with it' }),
+      Type.Array(ProblemSchema, { description: 'Only with the codes `invalid_automation` and `invalid_blueprint`: everything that is wrong with it' }),
     ),
     blockers: Type.Optional(
-      Type.Array(BlockerSchema, { description: 'Only with the code `device_in_use`: what drives devices, and those being driven' }),
+      Type.Array(BlockerSchema, { description: 'With the code `device_in_use`: what drives devices, and those being driven. With `blueprint_in_use`: the automations that use it' }),
     ),
     version: Type.Optional(Type.String({ description: 'Only with the code `too_old`: the version to install first' })),
   }),
@@ -70,6 +71,10 @@ export const ErrorSchema = Type.Object({
 
 const NullableDateTime = Type.Union([DateTime, Type.Null()]);
 const Permissions = Type.Array(PermissionName, { uniqueItems: true });
+const TokenPermissions = Type.Array(PermissionName, { uniqueItems: true, minItems: 1 });
+const TokenKind = Type.Enum([...TOKEN_KINDS], {
+  description: '`api`: accepted by this API and the WebSocket. `mcp`: accepted by the MCP server only. It never changes',
+});
 const DeviceId = Type.String({ minLength: 1, maxLength: 80 });
 
 const restrictions = {
@@ -159,8 +164,18 @@ export const UpdateRoleBody = Type.Object(
   { ...strict, minProperties: 1 },
 );
 
+const NetworkNameState = Type.Enum([...NETWORK_NAME_STATES], {
+  description:
+    '`held`: the name leads here. `probing`: whether it is free is being asked. `taken`: other machines have all of them. ' +
+    '`no_network`: waiting for one. `local_only`: the server only listens to its own machine',
+});
+const NetworkHost = Type.Union([Type.String(), Type.Null()], {
+  description: 'The name that leads here on the local network, such as `nexum.local` or `nexum-2.local`. Null unless it is held',
+});
+
 export const OnboardingStatusSchema = Type.Object({
   needed: Type.Boolean({ description: 'True while no user exists' }),
+  networkName: Type.Object({ state: NetworkNameState, host: NetworkHost }),
 });
 
 export const OnboardingBody = Type.Object(
@@ -204,12 +219,11 @@ export const UpdateUserBody = Type.Object(
 
 export const AccessTokenSchema = Type.Object({
   id: Type.String(),
+  kind: TokenKind,
   name: Type.String(),
   createdAt: DateTime,
   lastUsedAt: NullableDateTime,
-  permissions: Type.Union([Type.Array(PermissionName), Type.Null()], {
-    description: 'As chosen. Null, for a token made before they could be: all those of its owner',
-  }),
+  permissions: Type.Array(PermissionName, { description: 'As chosen' }),
   restrictions: RestrictionsSchema,
   expiresAt: NullableDateTime,
   expired: Type.Boolean(),
@@ -225,8 +239,9 @@ export const AccessTokenSchema = Type.Object({
 
 export const CreateAccessTokenBody = Type.Object(
   {
+    kind: TokenKind,
     name: DisplayName,
-    permissions: Type.Optional(Permissions),
+    permissions: TokenPermissions,
     restrictions: Type.Optional(RestrictionsBody),
     expiresAt: Type.Optional(Expiry),
   },
@@ -236,7 +251,7 @@ export const CreateAccessTokenBody = Type.Object(
 export const UpdateAccessTokenBody = Type.Object(
   {
     name: Type.Optional(DisplayName),
-    permissions: Type.Optional(Permissions),
+    permissions: Type.Optional(TokenPermissions),
     restrictions: Type.Optional(RestrictionsBody),
     expiresAt: Type.Optional(Expiry),
   },
@@ -267,15 +282,38 @@ export const UpdateSettingsBody = Type.Object(
   { ...strict, minProperties: 1 },
 );
 
+export const NetworkNameSchema = Type.Object({
+  enabled: Type.Boolean(),
+  name: Type.String({ description: 'The name wanted, without `.local`' }),
+  state: NetworkNameState,
+  host: NetworkHost,
+  url: Type.Union([Type.String(), Type.Null()], { description: 'Where the interface opens with that name, port included' }),
+});
+
+export const UpdateNetworkNameBody = Type.Object(
+  {
+    enabled: Type.Optional(Type.Boolean()),
+    name: Type.Optional(
+      Type.String({
+        maxLength: NETWORK_NAME_MAX_LENGTH,
+        pattern: NETWORK_NAME_PATTERN,
+        description: 'Without `.local`: lowercase letters, digits and dashes, not at either end',
+      }),
+    ),
+  },
+  { ...strict, minProperties: 1 },
+);
+
 const SetupStepState = Type.Enum(['pending', 'done', 'skipped']);
 
 export const SetupSchema = Type.Object({
   finished: Type.Boolean({ description: 'True once no step is pending' }),
+  sound: SetupStepState,
   settings: SetupStepState,
   integrations: SetupStepState,
 });
 
 export const UpdateSetupBody = Type.Object(
-  { settings: Type.Optional(SetupStepState), integrations: Type.Optional(SetupStepState) },
+  { sound: Type.Optional(SetupStepState), settings: Type.Optional(SetupStepState), integrations: Type.Optional(SetupStepState) },
   { ...strict, minProperties: 1 },
 );

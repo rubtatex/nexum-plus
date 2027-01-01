@@ -458,14 +458,21 @@ describe('settings and guided setup', () => {
 
   it('is finished once no step is pending, and does not reopen the onboarding', async () => {
     const { server, send } = await startWithVirtual();
-    expect((await send('GET', '/setup')).body).toEqual({ finished: false, settings: 'pending', integrations: 'pending' });
+    expect((await send('GET', '/setup')).body).toEqual({ finished: false, sound: 'pending', settings: 'pending', integrations: 'pending' });
+    expect((await send('PATCH', '/setup', { sound: 'done' })).body).toEqual({ finished: false, sound: 'done', settings: 'pending', integrations: 'pending' });
     expect((await send('PATCH', '/setup', { settings: 'done' })).body.finished).toBe(false);
-    const finished = { finished: true, settings: 'done', integrations: 'skipped' };
+    const finished = { finished: true, sound: 'done', settings: 'done', integrations: 'skipped' };
     expect((await send('PATCH', '/setup', { integrations: 'skipped' })).body).toEqual(finished);
     expect((await send('GET', '/setup')).body).toEqual(finished);
     expect((await send('PATCH', '/setup', { account: 'done' })).status).toBe(400);
-    expect((await browser(server)('GET', '/onboarding')).body).toEqual({ needed: false });
+    expect((await browser(server)('GET', '/onboarding')).body).toMatchObject({ needed: false });
     expect((await browser(server)('PATCH', '/setup', { settings: 'pending' })).status).toBe(401);
+  });
+
+  it('does not ask for the sound where it had started before this step existed', async () => {
+    const { server, send } = await startWithVirtual();
+    server.storage.settings.set('setup', { settings: 'done', integrations: 'done' });
+    expect((await send('GET', '/setup')).body).toEqual({ finished: true, sound: 'skipped', settings: 'done', integrations: 'done' });
   });
 });
 

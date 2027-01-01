@@ -26,9 +26,9 @@ function start(current: ManagedUser) {
   session.user = current;
   vi.spyOn(session.api.users, 'list').mockResolvedValue([SECOND, FIRST]);
   const read = vi.spyOn(session.api.setup, 'read');
-  read.mockResolvedValue({ finished: false, settings: 'done', integrations: 'pending' });
+  read.mockResolvedValue({ finished: false, sound: 'pending', settings: 'done', integrations: 'pending' });
   const update = vi.spyOn(session.api.setup, 'update');
-  update.mockResolvedValue({ finished: true, settings: 'done', integrations: 'skipped' });
+  update.mockResolvedValue({ finished: true, sound: 'skipped', settings: 'done', integrations: 'skipped' });
   return { session, read, update, setup: useSetupStore() };
 }
 
@@ -39,7 +39,7 @@ describe('guided setup', () => {
     await setup.load();
     expect(setup.isUnfinished).toBe(true);
     await setup.skipAll();
-    expect(update).toHaveBeenCalledWith({ integrations: 'skipped' });
+    expect(update).toHaveBeenCalledWith({ sound: 'skipped', integrations: 'skipped' });
     expect(setup.isUnfinished).toBe(false);
   });
 

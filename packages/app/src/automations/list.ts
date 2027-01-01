@@ -1,7 +1,7 @@
 import type { Automation, TopicState } from '@nexumplus/core/api-types';
 
 /** What the topic `automations` says of one of them. */
-export type AutomationInfo = Pick<Automation, 'id' | 'name' | 'icon' | 'kind' | 'enabled' | 'running' | 'revision' | 'startRefusal'>;
+export type AutomationInfo = Pick<Automation, 'id' | 'name' | 'icon' | 'kind' | 'enabled' | 'running' | 'revision' | 'startRefusal' | 'startLabel'>;
 
 /** In the order of the server. */
 export function readAutomations(state: TopicState): AutomationInfo[] {
@@ -12,6 +12,7 @@ export function readAutomations(state: TopicState): AutomationInfo[] {
     .sort((a, b) => order(a) - order(b))
     .map((id) => {
       const icon = state[`${id}.icon`];
+      const startLabel = state[`${id}.startLabel`];
       return {
         id,
         name: String(state[`${id}.name`] ?? id),
@@ -21,6 +22,7 @@ export function readAutomations(state: TopicState): AutomationInfo[] {
         running: state[`${id}.running`] === true,
         revision: String(state[`${id}.revision`]),
         startRefusal: (state[`${id}.startRefusal`] ?? null) as Automation['startRefusal'],
+        startLabel: typeof startLabel === 'string' ? startLabel : null,
       };
     });
 }

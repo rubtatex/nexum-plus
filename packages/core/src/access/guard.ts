@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ApiError } from '../api/errors.ts';
-import { requireSession, type Accounts, type Auth } from './accounts.ts';
+import { requireSession, requireTokenKind, type Accounts, type Auth } from './accounts.ts';
 import { requireConfigurable } from './command-rights.ts';
 import type { KnownHosts } from './hosts.ts';
-import { isPermission, SESSION_PERMISSIONS, type Permission } from './permissions.ts';
+import { isPermission, SESSION_PERMISSIONS, type Permission, type TokenKind } from './permissions.ts';
 
 /**
  * What a route requires, declared in its `config.access`:
@@ -18,6 +18,11 @@ declare module 'fastify' {
     access?: RouteAccess;
     /** Refused to an access token, whatever it carries. Always so with `SESSION_PERMISSIONS`. */
     session?: boolean;
+    /**
+     * Only for an access token of this kind: a session cookie is not looked at. No page calls such a route, so one from
+     * elsewhere is refused even with a token. Every other route only takes API tokens.
+     */
+    token?: TokenKind;
   }
   interface FastifyRequest {
     /** Set on every route that is not public. Read it through `requireAuth`. */
@@ -76,23 +81,25 @@ export function installAccessControl(
 
   app.addHook('onRequest', async (request) => {
     if (request.is404) return;
-    const access = request.routeOptions.config.access;
+    const { access, token } = request.routeOptions.config;
+    const isTokenOnly = token !== undefined;
     if (!access) throw new Error('Route without access declaration');
 
     const changesState = !SAFE_METHODS.has(request.method);
     const bearer = readBearer(request);
     // Browsers attach cookies by themselves, so a request that relies on one must prove which page
     // sent it. A bearer token is only ever sent on purpose.
-    if (changesState && bearer === undefined) {
+    if (isTokenOnly || (changesState && bearer === undefined)) {
       const origin = checkOrigin(request);
-      const reliesOnCookie = access !== 'public' && request.cookies[SESSION_COOKIE] !== undefined;
+      const reliesOnCookie = !isTokenOnly && access !== 'public' && request.cookies[SESSION_COOKIE] !== undefined;
       if (origin === 'foreign' || (origin === 'absent' && reliesOnCookie)) {
         throw new ApiError(403, 'bad_origin', 'The Origin header does not match this server');
       }
     }
     if (access === 'public') return;
 
-    const auth = bearer === undefined ? authenticateCookie(request, accounts) : accounts.authenticateToken(bearer);
+    const fromCookie = () => (isTokenOnly ? undefined : authenticateCookie(request, accounts));
+    const auth = bearer === undefined ? fromCookie() : accounts.authenticateToken(bearer);
     if (!auth) throw new ApiError(401, 'unauthenticated', 'Sign in or provide a valid access token');
     // First, so that a refusal can be told with who was refused.
     request.auth = auth;
@@ -110,7 +117,8 @@ export function installAccessControl(
 }
 
 function requireAccess(request: FastifyRequest, auth: Auth): void {
-  const { access, session } = request.routeOptions.config;
+  const { access, session, token = 'api' } = request.routeOptions.config;
+  requireTokenKind(auth, token);
   if (session || SESSION_PERMISSIONS.has(access as Permission)) requireSession(auth);
   if (access === 'public' || access === 'signed-in' || access === undefined) return;
   if (!auth.permissions.has(access)) throw new ApiError(403, 'forbidden', `Needs the permission ${access}`);

@@ -27,32 +27,40 @@
    JavaScript scripts for the rest. No block editor, no templating language. A running automation publishes
    its timeline: the action in progress with its duration, and the action to come. A random duration or value
    is drawn before its step starts, so what is shown is what will be used. Scripts take their waits and random
-   draws from the automation API, which is what makes them visible.
+   draws from the automation API, which is what makes them visible. A button trigger starts nothing by itself:
+   it names the start by hand.
 10. **Sensor history and session log**, sampled and limited in time to spare the SD card.
 11. **Installation**: one command, nothing compiled on the target (one prebuilt archive per architecture, Node
     included), a few questions in the terminal, the rest in the browser. No Docker for now.
 12. **Performance**: send only values that changed, grouped, to clients that subscribed. Producers of live data
     run only while someone is subscribed. Heavy modules load on first use. No reflection-based serialization.
 13. **Every client obeys the same rules, an MCP server included.** Rights and limits (which devices, which
-    capabilities, how far) are checked by the core for whoever sends a command, never by the client. An MCP
-    server is planned on top of the API: an assistant sees and drives devices only within the rights and
-    limits of the access token it was given. This needs access tokens with their own narrower rights (today a
-    token has all the rights of its user), limits per device and capability, and a log naming the token behind
-    each command. The general stop always wins over any client.
+    capabilities, how far) are checked by the core for whoever sends a command, never by the client. The MCP
+    server sits on the same rules: an assistant sees and drives devices only within the rights and limits of
+    the token it was given, and the log names that token behind each command. It is off until an
+    administrator turns it on, and accepts an MCP token only (decision 16), never a session nor an API token.
+    An assistant cannot release the general stop, write an automation, or change a device, a limit, a
+    dashboard, a setting, an account, a token, an integration or the version of the server, and it cannot use
+    what a device keeps for a person (decision 23). The general stop always wins over any client.
 14. **The server updates itself**, required for 1.0. It checks for a new release, the interface shows that one
     is available with its notes, and an administrator installs it from the interface: nothing to type on the
     machine. The archive is verified before use, the data is backed up first, and if the new version does not
     start the previous one is put back. The installer therefore keeps versions side by side and the service
     starts whichever is current. Nothing is installed without an administrator asking, and never while a
     device is being driven. The check sends no data and can be turned off.
-15. **The first visit is a guided setup**, in steps: language, administrator account, basic settings, then the
-    integrations recommended for the devices found on the network and over Bluetooth. Each step after the
-    account can be skipped and done later from the settings.
+15. **The first visit is a guided setup**, in steps: language, administrator account, where sounds are heard,
+    basic settings, then the integrations recommended for the devices found on the network and over
+    Bluetooth. Each step after the account can be skipped and done later from the settings.
 16. **Who may do what.** Three roles are provided (administrator, controller, viewer) and an administrator can
     create others by choosing permissions one by one. Besides its role, an account can be restricted: to the
     devices it is given, to a highest sensitivity, to its own ceilings on capabilities (never above the
     device's limit), and to an expiry date. An access token carries the same restrictions and a subset of its
-    owner's permissions; it never exceeds its owner, whatever happens to that account later. A restricted
+    owner's permissions; it never exceeds its owner, whatever happens to that account later. A token holds
+    only the permissions ticked when it was made, never none and never all by default, and is of one of two
+    kinds for good. An API token is for a program: it works on the API, and may hold anything its owner
+    holds that is not kept for a session, the release of the general stop included. An MCP token is for an
+    assistant: it works on the MCP server and nowhere else, holds at most seeing and driving devices,
+    stopping everything, starting automations and reading the log, and never releases the stop. A restricted
     account still sees every device and its state: it only cannot drive the others. The general stop is never
     restricted. Nobody can grant what they do not hold.
 17. **Dashboards.** There is always at least one. The first shows every device by itself, a newly added one
@@ -115,6 +123,32 @@
     SlvCtrl+ installation: devices are added again, and a page of the documentation tells how to move. The SDK
     is frozen with 1.0 and comes as an archive with each version, not through npm. The documentation lives in
     a repository of its own.
+22. **People choose where sounds are heard, never the integration that makes them.** An output is a sound
+    output of the server, a browser or an app where someone turned sound on, or a speaker brought by an
+    integration. There is a default for the server and a choice for each device that makes sound: one output,
+    several, or every connected browser and app. The default is asked in the guided setup, then changed in
+    the settings, where a test sound can be played. Several sounds play at once on different outputs, never
+    two on one: a new sound takes the place of what its outputs play. Outputs are not kept in time with each
+    other. The general stop ends every sound on every output, and none starts while it is active. No
+    integration for a brand of speakers ships with 1.0: the SDK lets one be written.
+23. **What only a person may do.** An integration can keep a capability for a person (`isPersonOnly`), such
+    as re-arming a device after its emergency stop. A signed-in person may send it, and an API token, which
+    stands for a program its owner wrote and answers for. What acts by itself is refused whatever its rights:
+    an automation, a pattern, an assistant. The server never sends it either, at a stop or on connection.
+    Nothing re-arms by itself after a general stop.
+24. **Blueprints.** An automation, or a block of actions, can be written with inputs and shared. A blueprint is
+    rules only, never a script. It comes from a text, a file or an address on GitHub; the server reads it
+    from nowhere else, and only when someone asks. What is made from it stays linked: it keeps the inputs,
+    not a copy, until someone detaches it. Nothing updates by itself: a new version is shown with what it
+    changes, and taking it is a save of every automation that uses it, with the rights of whoever takes it. A
+    blueprint gives no right, and never accepts a critical control: the person who uses it does, control by
+    control.
+25. **Name on the network.** The interface opens at `http://nexum.local` on every installation. The server
+    announces that name itself over mDNS, without needing avahi and without touching the machine's own name.
+    A name that leads to another machine is left to it: the next server is `nexum-2.local`, up to `nexum-9`,
+    and keeps that name from one start to the next. Only the name held is accepted in requests. Nothing is
+    announced when the server listens only to its own machine, or when the setting is off. IPv4 only, as the
+    server listens.
 
 ## What exists
 
@@ -141,7 +175,8 @@ otherwise; types always come from the source, so that checks need no build.
   `device_in_use`, and `version` with `too_old`: see "Versions and updates".
 - Every route declares `config.access`: `public`, `signed-in` (the caller's own account) or a permission.
   Registering a route without it throws, so the server does not start. The description exposes it as `x-access`,
-  and `x-session-only` for what an access token can never do (`token_not_allowed`).
+  and `x-session-only` for what an access token can never do (`token_not_allowed`). `x-token-only` is the opposite: a
+  session is not looked at, and its value is the kind of token accepted (`config.token`, `mcp` for `/mcp`).
 
 ### Accounts
 
@@ -157,6 +192,19 @@ Permissions: `users.manage`, `system.view`, `system.manage`, `devices.view`, `de
 
 These three cannot be changed (`provided_role`), so that a migration can grant them a new permission. Others are
 made with `/roles`.
+
+**Access tokens** have a kind, chosen when they are made and for good. The guard and the gateway check it (`requireTokenKind`):
+
+| `kind` | Accepted by                | Refused elsewhere with  | May hold                                                                                      |
+| ------ | -------------------------- | ----------------------- | --------------------------------------------------------------------------------------------- |
+| `api`  | the REST API, the WebSocket | `api_token_not_for_mcp` | what its owner holds, `safety.release` included                                               |
+| `mcp`  | `/mcp`                     | `mcp_token_only`        | `MCP_PERMISSIONS`: `devices.view`, `devices.control`, `safety.stop`, `automations.start`, `history.view` |
+
+- Both refusals are a 403. Over the WebSocket, `mcp_token_only` is the answer to `auth`, and the connection closes (`4401`).
+- A token is made with an explicit list of one permission at least, and keeps one at least when it is changed. An MCP token given another one
+  is refused (`permission_not_for_mcp`, 400), and `rightsOfToken` filters again at each use: a stored row cannot give it more, the release of
+  the general stop above all.
+- Migration 13 made every earlier token an API token, and froze the list of those that had "all the permissions of the owner".
 
 **Restrictions** (`access/restrictions.ts`) belong to an account and to an access token, each optional: `devices`,
 `maxSensitivity`, `ceilings` (one `max` per device and capability) and `expiresAt`.
@@ -176,7 +224,8 @@ made with `/roles`.
   it a safe value above one's ceiling, is refused: either would be a way around.
 - **Nobody grants what they do not hold** (`exceeds_own_rights`): `isWithin` compares permissions, restrictions and
   expiry. An account or a role that holds more than the caller cannot be changed in any way, since setting
-  a password would be enough to become it. What is not said on creation is copied from the caller.
+  a password would be enough to become it. Restrictions and expiry that are not said on creation are copied from the caller; the permissions of
+  a token never are.
 - One active account at least holds `users.manage` without expiry, and one everything without restriction as long
   as there is one (`last_administrator`): otherwise nobody could ever grant the rest again.
 - **Changes apply at once.** `Auth` is what someone may do at one moment. `Accounts.onAccessChange` says when to
@@ -193,7 +242,8 @@ made with `/roles`.
 - A state-changing request that relies on the cookie must carry an `Origin` equal to `Host`. A foreign `Origin`
   is refused on public routes too. A reverse proxy must therefore preserve `Host`.
 - `Host` must be a name the server has: an IP address, `localhost`, the machine's name, that name with
-  `.local`, or a name listed in `NEXUM_ALLOWED_HOSTS`. Anything else is refused (`unknown_host`) on every
+  `.local`, a name listed in `NEXUM_ALLOWED_HOSTS`, or the name it holds on the network at that moment (see
+  [Name on the network](#name-on-the-network)): never every `nexum-N.local`, which may be other machines. Anything else is refused (`unknown_host`) on every
   address, WebSocket included. Without this, a page could point its own name at the server (DNS rebinding) and
   pass the `Origin` check, which is enough to create the first administrator on a fresh install.
 - Plain HTTP while the server is only reachable on the local network. HTTPS comes with remote access, and is
@@ -215,14 +265,21 @@ client  { id?, type: "auth", token }
         { id?, type: "pattern", device, capability, pattern }
         { id?, type: "end_pattern", device, capability }
         { id?, type: "stop" | "release" }
+        { id?, type: "audio_on", client, name, ready }
+        { id?, type: "audio_off" }
+        { id?, type: "audio_report", stream, state: "started" | "ended" | "failed", reason?: "blocked" | "failed" }
         { id?, type: "ping" }
-server  { id?, type: "result", ok: true, command?, pattern?, safety? }
+server  { id?, type: "result", ok: true, command?, pattern?, safety?, audio? }
         { id?, type: "result", ok: false, error: { code, message, refusal? } }
         { type: "snapshot", topic, state }
         { type: "patch", topic, changes, removed }
         { type: "closed", topic }
         { type: "identity", identity }
         { type: "server", version }
+        { type: "audio_play", stream, url }
+        { type: "audio_stop", stream }
+        { type: "audio_client", client, name }
+        { type: "audio_off" }
 ```
 
 A successful `subscribe` is answered by its result, then the snapshot, then patches. `id` is any string or
@@ -235,7 +292,7 @@ carries the same body (`command`, `pattern`, `safety`). A message holds 256 KB a
 messages. `closed` ends a subscription whose subject is gone (a device removed, or its integration disabled) or
 whose permission the caller lost. `identity` is sent by itself when what the caller may do changes, with what
 `GET /auth/me` now answers. `server` is the first message to a client that is known, right after the result of `auth` if it sent one:
-a page that hears of another version than before has to be loaded again.
+a page that hears of another version than before has to be loaded again. The messages about sound are under [Audio](#audio).
 
 ### Live state
 
@@ -249,7 +306,8 @@ are then forgotten unless `retain` is set.
 | ------------- | --------------------- | ----------------------------------------------------------------------- |
 | `system/health` | `system.view`       | `cpuPercent`, `memoryUsed`, `memoryTotal`, `processRss` (bytes), `uptime` (seconds) |
 | `devices`     | `devices.view`        | `<id>.name`, `<id>.available`, `<id>.active` (something is away from its safe value) |
-| `device/<id>` | `devices.view`        | `name`, `available`, `revision`, `attribute.<key>`, `capability.<key>`, `limit.<key>.max`, `limit.<key>.maxRise`, `pattern.<key>`: `once`, `loop`; `kept.<key>` |
+| `device/<id>` | `devices.view`        | `name`, `available`, `revision`, `attribute.<key>`, `capability.<key>`, `limit.<key>.max`, `limit.<key>.maxRise`, `pattern.<key>`: `once`, `loop`; `kept.<key>`; `sound.<output>`: `starting`, `playing`, `unavailable`, `blocked`, `failed` |
+| `audio`       | `devices.view`        | `<output>.kind` (`server`, `client`, `integration`), `.name`, `.available`, `.integration`; `default.<target>`: true for each; `defaultChosen` |
 | `safety`      | `safety.stop`         | `active`, `stoppedAt`, `stoppedById`, `stoppedByName`, `device.<id>`: `pending`, `confirmed`, `unconfirmed`, `not_sent`; `kept.<id>.<capability>`: the value it was left with |
 | `access`      | `devices.view`        | What this caller may do: `<id>.configure`; `<id>.<capability>.refusal`: null, `forbidden`, `device_not_allowed`, `sensitivity_too_high`; `<id>.<capability>.max` and `.maxFrom`: the highest value they get, and whose ceiling it is |
 | `dashboards`  | `devices.view`        | The dashboards this caller sees: `opens`, the id of the one to open on, or null; `<id>.name`, `<id>.icon`, `<id>.order`, `<id>.roles` (null: everyone, otherwise ids separated by spaces), `<id>.automatic`, `<id>.revision` |
@@ -264,7 +322,7 @@ Ids and keys contain no dot. A value nobody knows is null: everything about a de
 example. `access`, `dashboards` and `automations` are the only topics that differ between callers: each connection has its own
 (`realtime/personal-topics.ts`), brought up to date at once when the rights of the caller change. An action has no `capability.<key>`. `limit.*` is the limit in force, the lowest of all; `maxRise` is
 null when the rise is free. `pattern.<key>` is only there while a pattern plays. `kept.<key>`, for a lock, is whether
-a general stop leaves it as it is. When `revision` changes, the description has to be read again,
+a general stop leaves it as it is. `sound.<output>` is there while a sound plays, and stays when it failed until the next one. When `revision` changes, the description has to be read again,
 or the dashboard, or the list of the store. Health is collected
 every second, attributes that must be polled are read, and scanners run, only while someone is subscribed.
 
@@ -319,6 +377,9 @@ Attributes are read: `number`, `boolean`, `text`, `choice`, each with a role. Ca
 - For a capability that declares `isAdjustable`, `PUT /devices/:id/adjustments/:capability` (`devices.configure`) sets
   another safe value or sensitivity. The stored description stays the one of the integration; everything else, the
   API included, only sees the values in force. A choice that no longer suits a new description is not applied.
+- A capability that declares `isPersonOnly` (SDK 1.1) is for what no program may do by itself, such as re-arming after an emergency stop.
+  See "Commands" for who is refused. Its `safeValue` is null, so that nothing the server does by itself ever sends it: a stop, its release, a
+  reconnection, the end of an automation. It goes with neither `pattern` (nor another's `with`), `isStopOptional` nor `isAdjustable`.
 - `access` in the description says what the caller may do with the device, so that no client computes it.
 
 - `cards` in the description lists what a dashboard can show the device with besides the plain card: see below.
@@ -395,6 +456,11 @@ cards alone disturbs nothing under way. Dashboards name one by the id of the dev
 place that decides whether a caller may. The `devices.control` that
 the route declares is a first, coarser gate.
 
+A capability marked `isPersonOnly` is accepted from a session and from an API token, within their rights like any other. It is refused with
+`person_only` (403, and a line of the log) to what acts by itself, whatever its rights (`programRefusalFor`): a run of an automation, whatever
+comes through the MCP endpoint, and a pattern whoever starts it. `Commands` is told which program asks (`ProgramOrigin`). In the interface, the editor
+of automations does not offer it, and a custom card that sends it always has the person asked first, as the card is a program too.
+
 Checks, in order: device, capability, right, general stop, value, availability. A value outside the declared
 range is refused; one above a limit is lowered, and the answer gives `requested`, `applied`, `limited` and `limitedBy`. The
 answer comes once the command has left: `confirmed`, `sent` (the device does not acknowledge), `ramping`
@@ -445,6 +511,7 @@ command, and `onAccepted` publishes it once, with its number of points and wheth
   `kept`, with the usual rights. Once applied, the lock leaves `kept`; nothing else resumes.
 - Devices are also made safe, without a general stop, when the server stops (or fails on an unexpected error),
   when an integration is disabled and when an entry is reloaded or removed.
+- It ends every sound on every output, and none starts before the release.
 - An integration that blocks the event loop blocks the stop with it: they share the process.
 
 ### Automations
@@ -461,6 +528,7 @@ what, `run.ts` is one execution, `timeline.ts` what is shown of it.
 | `DELETE /automations/:id`          | `automations.manage` |                                                                         |
 | `POST /automation-check`           | `automations.manage` | What saving would say, and the text turned into content or back. Saves and runs nothing. With `content`, `base` is the text it is written into, when that is not the saved one |
 | `GET /automation-roles`            | `automations.manage` | Ids and names of the roles, for `starters`                              |
+| `POST /automations/:id/detach`      | `automations.manage` | `revision`. What its blueprints say becomes its own text: a save like any other |
 | `POST /automations/:id/start`      | `automations.start`  | `revision` if what it does was confirmed                                |
 | `POST /automations/:id/give-back`  | `automations.start`  | `device`, `capability`                                                  |
 | `POST /automations/:id/stop`       | signed in            | With `automations.start`, `automations.manage` or `safety.stop`         |
@@ -501,7 +569,10 @@ or `line 12` of the text for a script. `optional: true` on an action makes the r
 
 **Critical capabilities**: `confirm` lists those it may move away from their safe value, for a client to ask once before starting; the
 server does not require it, as for any command. Nothing but a person starts such an automation, unless its author wrote
-`allow_critical_unattended: true`.
+`allow_critical_unattended: true`, or a list of controls (`[box.lock]`), which accepts those and no other.
+
+**What only a person may do** (`isPersonOnly`) is an error of the content (`person_only`), so it is not saved, whatever the rights of the author and
+even with `optional`. It is checked again at each start and at each command, as a device may be described otherwise since. Its value may still be looked at.
 
 **No time limit**: an automation runs for as long as its author wrote. What protects the server is a pace (50 actions at once, then
 20 per second), one second between starts nobody asked for by hand, and the counts of `AUTOMATION_LIMITS` in `api/limits.ts`: 100 automations, 20
@@ -525,6 +596,7 @@ triggers:                       # any of them; none: by hand only
     becomes: available          # or unavailable
   - automation: warm_up
     ends: completed             # or stopped, failed, any
+  - button: Good evening        # or true; one at most. Fires nothing: the text of its Start button
 conditions:                     # all of them, when a trigger fires; not for a start by hand
   - after: '20:00'
     before: '02:00'
@@ -559,12 +631,91 @@ actions:
 ```
 
 - Durations are `1h30m`, `1.5s`, `500ms`; a wait is 100 ms at least. Times are those of the machine. A time that passes while the server is stopped is not caught up.
+- `button` is the start by hand and nothing more: same route, same people, conditions left aside. `startLabel` gives its text, in the API and in the topic. An
+  automation that has only this trigger does not start by itself, so nothing is asked of its critical controls.
 - A trigger on a value fires when a known value that did not suit gives way to one that does. A device that comes back starts
   from what it has then, and one seen for the first time in the minute after the server started is no event.
 - `over` is a pattern from the present value, so the device follows it as any other. A `play` with `loop` and no `for` goes
   on behind the actions that follow.
 - `walk.ts` is one step ahead of the run: the step to come has its random values already, and they are those it will use. A step
   that follows a condition is not known until the condition is read: what is to come is then `decision`.
+
+#### Blueprints
+
+`packages/core/src/blueprints`. A blueprint is rules with holes, made to be shared: a whole automation (`kind: automation`), or actions to put among
+those of any (`kind: actions`). Two examples for the `virtual` integration are in [blueprints/](blueprints).
+
+```text
+blueprint:
+  name: Blinking light
+  kind: actions
+  description: Switches something on and off.      # optional, as author
+  inputs:
+    light: { name: Light, type: capability, kind: toggle }
+    times: { name: How many times, type: number, min: 1, max: 100, step: 1, default: 3 }
+actions:
+  - repeat: !input times
+    actions:
+      - { set: !input light, to: true }
+      - wait: 1s
+```
+
+| Type of input             | May also have                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| `device`                  | `integration`; `has`, a kind of capability                                               |
+| `capability`, `attribute` | `kind`, one or a list; `unit`                                                            |
+| `automation`              |                                                                                          |
+| `number`                  | `min`, `max`, `step`, `unit`, `default`                                                  |
+| `duration`                | `min`, `max`, `default`                                                                  |
+| `time`, `boolean`         | `default`                                                                                |
+| `text`                    | `max_length`, `default`                                                                  |
+| `choice`                  | `options`, values or `{ value, label }`; `default`                                       |
+
+`!input <key>` stands for a whole value, wherever a value of that type may be. It is checked as strictly as an automation, with the line of each problem. An unknown input, or one
+used where its type does not fit, is an error; one that is not used, a warning. Refused as well: a script (`blueprint_script`), a blueprint in a blueprint
+(`nested_blueprint`, so there is no cycle), the acceptance of critical controls (`blueprint_acknowledges`), and the id of a device or an automation written in the text
+(`fixed_reference`), which would mean something else on another server. Limits: `BLUEPRINT_LIMITS`, 100 blueprints of 50 inputs, and 64 KB of text as for an automation.
+
+An automation keeps the id of the blueprint and what was put in its inputs, never a copy:
+
+```yaml
+blueprint: evening_waves        # a whole automation
+with: { channel: box.level, highest: 30 }
+allow_critical_unattended: [box.lock]
+```
+
+```yaml
+actions:                        # or among others
+  - blueprint: blinking_light
+    with: { light: box.light, times: 5 }
+```
+
+- **Expansion** (`expand.ts`). The inputs are put in their places, and what comes out is an ordinary content, which goes through the same checker and the same runner: rights
+  of the owner at each command, ceilings, sensitivity, `isPersonOnly`, the general stop, sizes and counts. It is done again when the automation or its blueprint
+  changes. A problem that comes from an input has the path of that input.
+- **Critical controls.** Only whoever makes the automation accepts them, and by name: `true` is refused (`accept_by_name`). So a new version of the blueprint that moves
+  another critical control is not accepted in advance: the automation no longer starts by itself until someone does.
+- **Changing a blueprint** saves again every automation that uses it: the caller becomes the owner of each, and one that runs is stopped and returns to safety. One that is no
+  longer right is kept, says what is wrong and does not start until it is corrected. `compare` tells all this before.
+- **Detaching** writes the expanded content as the text of the automation. A blueprint that is used is not deleted (`blueprint_in_use`), unless `?automations=detach` detaches
+  all of them first, or none if one cannot be.
+
+| Route                          | Needs                |                                                                                              |
+| ------------------------------ | -------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /blueprints`, `GET /blueprints/:id` | `automations.manage` | With the automations that use it. The second with `text` and `problems`            |
+| `POST /blueprint-previews`     | `automations.manage` | `text` or `address`. What it is and what is wrong with it. Keeps nothing                     |
+| `POST /blueprints`             | `automations.manage` | `text`                                                                                       |
+| `POST /blueprint-imports`      | `automations.manage` | `address`, and the `hash` of what the preview showed: `content_changed` if it is another     |
+| `POST /blueprints/:id/compare` | `automations.manage` | With `text`, or what is now at its address. Changes nothing                                  |
+| `PUT /blueprints/:id`          | `automations.manage` | `revision`, and `text` (which cuts it from its address) or `hash`                            |
+| `DELETE /blueprints/:id`       | `automations.manage` | `?automations=detach`                                                                        |
+
+All but the plain deletion also need `devices.view`.
+
+**From GitHub, and nowhere else** (`address.ts`, `store/github.ts`). A file of a repository, by its page (`https://github.com/<owner>/<name>/blob/<branch>/<path>`) or its
+`raw.githubusercontent.com` address, or a gist (`https://gist.github.com/<user>/<id>`, with `#file-…` for one of its files). Anything else is refused before any request
+(`address_not_github`, `invalid_address`): another host, a port, a query, credentials. No redirection is followed, 64 KB are read at most, and what is not text is refused. A request is
+only made when a person or a token asks for it: nothing looks for new versions by itself.
 
 #### Scripts
 
@@ -618,7 +769,7 @@ All but `random` return a promise. Errors have a `code`: that of the API, `inval
 
 `integrations/<id>/manifest.json` is read at start: identity, SDK version, and matchers for discovery. The code
 (`dist/index.js`, or `src/index.ts` when the core itself runs from source) is imported when the integration is
-enabled and used. The SDK is frozen since its version 1.0.0, which is not that of the server: `SDK_API_VERSION`, its first number, must
+enabled and used. The SDK is frozen since its version 1.0.0, and only added to since; it is at 1.1.0, which is not the version of the server: `SDK_API_VERSION`, its first number, must
 be equal on both sides. What may change, and how, is in [its README](../packages/sdk/README.md). `packages/sdk/surface.txt` holds everything it
 exports, and a test fails when that changes without the version.
 [`integrations/README.md`](../integrations/README.md) is the guide for writing one.
@@ -820,8 +971,35 @@ unknown property, a transport not declared) makes the manifest refused.
 ### Settings and guided setup
 
 `GET /onboarding` (public) tells whether the administrator must be created. The steps that follow are
-in `/setup` (`system.manage`): `settings` and `integrations`, each `pending`, `done` or `skipped`, for the
-installation as a whole. The setup is finished when none is pending.
+in `/setup` (`system.manage`): `sound`, `settings` and `integrations`, each `pending`, `done` or `skipped`, for the
+installation as a whole. The setup is finished when none is pending. `sound` counts as skipped where the setup
+had started before this step existed.
+
+### Name on the network
+
+The server answers by itself for `nexum.local` over mDNS (`system/network-name.ts`, with `multicast-dns`), without
+needing `avahi-daemon` and next to it when it runs: both share UDP port 5353. The setting is `/settings/network-name`
+(`system.manage`): on or off, and the name wanted. `state` is `held`, `probing`, `taken`, `off`, `no_network` or
+`local_only`; `host` is the name held and `url` the address of the interface. `GET /onboarding`, public, gives `state`
+and `host` too: the installer shows them, and the network hears them anyway.
+
+- **Only when the network can reach the server.** It starts once the server listens, and nothing is opened when that is on
+  a loopback address, as while developing and in tests (which only use fake sockets).
+- One socket per interface, which gives the IPv4 address of that interface. The server listens on IPv4 only: every answer
+  holds that address and an NSEC record saying there is only `A`, whichever of the two was asked for. Windows asks for the
+  IPv6 address alone and gives the name up when the other one is not among the answers. Plain DNS clients such as `dig` are
+  answered directly, when they are on the same network.
+- **A name is asked for before it is taken**, three times 250 ms apart. When another machine answers, `nexum-2` is tried,
+  then up to `nexum-9`. An answer with an address of this machine is not a conflict: it is avahi, when the machine is
+  called `nexum`. Its name is then shared: no NSEC and no goodbye, which would undo what avahi says.
+- The name held is stored, and tried first at the next start: two servers do not swap names.
+- Interfaces are listed every 10 seconds. A new address, or a socket that failed and opens again, leads to asking and
+  announcing again. Without network, it waits.
+- Another machine that answers later for the same name leads to one warning and to asking again, after a random delay
+  of up to 2 seconds: of two servers that find each other, the first to ask gives way.
+- A change of name and the end of the server say goodbye (TTL 0), for at most half a second when stopping.
+- A change is answered once its outcome is known: a page opened with the former name is refused from then on, and
+  could not ask for the new one.
 
 ### Storage
 
@@ -831,7 +1009,60 @@ Migrations are numbered, each in a transaction; a released one is never edited. 
 most every 5 minutes (tokens) or hour (sessions). Live values are never stored, limits and the general stop are.
 A layout is one JSON value, without `missing`; the devices it names are not foreign keys. An automation is its text, its owner and who may start it: timelines are never stored, and what is kept of runs is in the log.
 `community_integrations` says which versions of the store are installed: the folders alone count for nothing. The index as last read and what is known of
-releases are among the settings. The log and the history have a file of their own, `history.db`.
+releases are among the settings. `audio_clients` holds the browsers and apps sound was turned on in, `device_audio` where a device is heard when that was chosen; the default is a setting. The log and the history have a file of their own, `history.db`.
+
+### Audio
+
+`audio/` owns the outputs and what plays on them. A source says what to play and for which device, never where: people choose that.
+
+- **Outputs** have a stable id, a name, a kind and a state:
+
+| Kind          | Id                          | What it is                                                                                     |
+| ------------- | --------------------------- | ---------------------------------------------------------------------------------------------- |
+| `server`      | `server:<ALSA name>`        | Of `aplay -L`: `default`, then the `plughw` ones, which convert any sound. None without `aplay`, looked for in `/usr/bin` and `/usr/local/bin`, never through `PATH`. Looked at again at each `GET /audio` |
+| `client`      | `client:<id>`               | A browser or an app. Available while it is connected with sound on                              |
+| `integration` | `integration:<entry>:<key>` | Registered with the SDK. It goes away with its entry                                            |
+
+- **Targets** are a list of output ids. `clients` stands for every client connected with sound on when the sound starts. The default is
+  `PUT /audio/default` (`system.manage`); until someone chooses it, `server:default` when the machine has one, otherwise `clients`. A device that makes
+  sound (`playsAudio`) may have its own: `PUT /devices/:id/audio` (`devices.configure`, with the rules of that device). Null goes back to the default.
+  An output that is chosen stays in the list, unavailable, while it is away. A client that is forgotten or an entry that is removed leaves every
+  choice, and a choice left empty gives way to the default.
+- **One output, one sound.** Several sounds play at the same time on different outputs, never two on one: a new sound takes the place of what each of its
+  outputs plays, whichever device or integration that comes from. The former is stopped there, and the new one starts once it is silent, or after a second
+  for an output of an integration that does not stop. Elsewhere the former goes on. Being replaced counts as being stopped, not as a failure: nothing in the log of the server nor in
+  `sound.<output>`, and once it has ended or been replaced everywhere its source sees it end without an error. Of several sounds asked for at once, the
+  latest stays. Two ids are two outputs, even when `server:default` leads to the same card as a `plughw` one.
+- `POST /audio/test` (`system.manage`) plays a tone of 0.6 s on the targets given, or on the default with null. It is a sound like any other. It answers
+  once it was heard, 10 s at most, with the outputs that failed.
+- **One sound, several outputs**: each reads the same samples from the beginning (`shared-samples.ts`), and the source is read no more than 256 KB ahead of
+  the fastest. An output more than 32 MB behind is given up. They are **not synchronised**: each starts when it can, and two of them in one room are heard apart.
+- An output that fails does not stop the others, and `sound.<output>` of the device says which. The source is only told when all of them failed: `no_output`
+  when none was there, `failed` otherwise. `clients` with nobody connected counts as a failure only when it is the only target.
+- A sound has no limit of duration: that is for its source. The general stop ends it everywhere, as do the end of its entry and of the server.
+
+**Clients.** An id is made at random by the browser and kept there, for each account that signs in; it belongs to that account, and another one gets
+`audio_client_taken`. The server remembers 50 per account: beyond, the one away for longest that nobody chose makes room. Several tabs are one client, one of which plays: the
+latest whose browser lets it, otherwise the latest. Whoever has the account may rename it, as may `system.manage`, which also lists them with their account and
+forgets them. An app does this:
+
+1. `audio_on`, with `client` (16 to 64 letters, digits, `-` or `_`, at random), `name`, only used the first time, and `ready`, whether it can play without another gesture. The
+   result carries `audio: { client, name }`. Send it again after each connection, and when `ready` changes.
+2. At `audio_play`, read `url` with the same session or access token as the connection, and play while it arrives: WAV, PCM of 16 bits, whose header announces the largest length
+   when the sound is still being made. Send `audio_report` with `started`, then `ended` once it was heard, or `failed`, with the reason `blocked` when the system
+   refused to play.
+3. At `audio_stop`, be silent at once; nothing is reported. It always comes before the `audio_play` of a sound that takes the place of this one: there is one at a time. `audio_client` gives a new name. `audio_off` says that the client was forgotten: forget the id, and turn sound off.
+
+A tab that goes away while it plays has failed. `GET /audio/streams/:id` answers only the credential of the connection the sound was sent to, and
+`unknown_stream` (404) to anyone else and once the sound is over.
+
+**Speakers.** An output of an integration receives the format, the samples, and an address that a device of the network reads by itself:
+`/audio/shared/<key>.wav`. It is public because a speaker signs in nowhere. The key is 256 random bits, made for one sound on one output, stored nowhere but in memory, by its
+hash, and it ends with that sound. It is not an access token: it opens that sound, and nothing else. The address is on the network of the speaker when the
+integration says where that one is.
+
+**Sources.** Voices runs Piper or eSpeak NG, and hands over what it writes. It keeps its own limit on how long a text may take. An entry from before that named an output has it as the choice
+of its device. The virtual box beeps, and the virtual speaker makes no sound: its simulator tells how many it heard and how long the last one was.
 
 ### Log and history
 
@@ -885,6 +1116,41 @@ loses that much. Nothing is written while nothing changes. What is not written y
 **Trying it with a lot of data**: with the server stopped, `node scripts/history-samples.mjs <data folder> [days] [hours a day]` fills the file for the
 devices it knows. `node --expose-gc scripts/history-measures.mjs <folder>` measures what recording costs on a machine.
 
+### MCP
+
+`POST /api/v1/mcp` lets an AI assistant see and drive devices with an MCP token, through the Model Context Protocol. It is off until
+whoever holds `system.manage` turns it on (`GET` and `PATCH /mcp/settings`, a card of the system page); until then it answers `mcp_disabled` (403).
+
+- **Transport** (`mcp/protocol.ts`, no dependency): Streamable HTTP, one JSON-RPC message in, one JSON answer out. No session and no
+  stream, so `GET` and `DELETE` answer 405. Revision `2026-07-28`, where each request says its revision and there is no handshake
+  (`server/discover`), and the three before with `initialize`: `2025-11-25`, `2025-06-18`, `2025-03-26`, the last one with its batches (50 messages
+  at most). The official client is a development dependency: the tests connect it to a server, in both ways.
+- **Access**: `Authorization: Bearer` with an MCP token only, on a route with `config.token: 'mcp'`. An API token is refused (`api_token_not_for_mcp`), a cookie is not looked at (401 with `WWW-Authenticate: Bearer`), and
+  a foreign `Origin` is refused even with a token. Rights are those of the token at each request: one revoked, expired or narrowed is so at once.
+- **Tools** (`mcp/tools.ts`) call what the routes call, with the token as author: rights, ceilings, the general stop, pacing and the log are the same, and nothing
+  about them is decided here. One whose permission is missing is not listed, and is refused when called anyway. A refusal is a result with `isError`
+  that holds the error of the API; only a mistake in the protocol, or a tool that does not exist, is a JSON-RPC error.
+
+| Tool                                      | Needs                                                      |
+| ----------------------------------------- | ---------------------------------------------------------- |
+| `list_devices`, `get_device`              | `devices.view`                                             |
+| `set_capability`, `start_pattern`, `end_pattern` | `devices.control`                                   |
+| `stop_everything`, `get_stop_state`       | `safety.stop`                                              |
+| `list_automations`, `get_automation`      | `devices.view`                                             |
+| `start_automation`                        | `automations.start`                                        |
+| `stop_automation`                         | `automations.start` or `safety.stop`                       |
+| `read_log`                                | `history.view`                                             |
+
+- No tool releases the general stop, writes an automation, configures a device or touches accounts, integrations, dashboards or settings, whatever the token
+  holds. Nor does the token do it elsewhere: it holds only what these tools ask for (`MCP_PERMISSIONS`), and no other route accepts it.
+- `mcp/views.ts` gives a model the description, the present values and the rights together: for each capability, whether this token may drive it, why not, and
+  the ceiling with its source. One marked `isPersonOnly` is shown with it, never `drivable`, and refused as `person_only` whatever the token holds. The run of an automation comes from its live topic, one branch after the other.
+- `start_automation` requires the `revision` that was read, where the API leaves it optional. Asking the person before a critical capability
+  leaves its safe value, or before an automation whose `confirm` is not empty, is an instruction to the model: as over HTTP, the
+  server does not require it. A token whose `maxSensitivity` is below `critical` is what prevents the former; an automation has the rights of whoever wrote it.
+- Commands are in the log under the name of the token. A line does not say its kind: a token of its own for each assistant tells them apart.
+- There is no limit on the number of calls: a stop or a lower value must never wait, and commands are already paced for each capability.
+
 ### Interface
 
 - The visual identity is `packages/app/src/brand` only: colours, `theme.css` (fonts and component rules), icons,
@@ -895,12 +1161,15 @@ devices it knows. `node --expose-gc scripts/history-measures.mjs <folder>` measu
   built-in icon needs its alias there, otherwise the icon is empty.
 - The shell owns the page title, the navigation and the general stop, which stays in view on every page. A phone
   has at most four entries at the bottom, the last one being "More".
+- The navigation holds what is used every day. Integrations, audio, users and system are under "Settings" (`/settings`), the last entry of the
+  sidebar, above the account, and under "More" on a phone. The page lists those the account may open (`router/settings-pages.ts`), and the entry is
+  there only if there is one. It carries the sum of their counts.
 - Text states a state or names an action. It does not explain.
 - Pages are loaded on demand. The build writes `.br` and `.gz` files; the core never compresses. Hashed files are
   cached for good, `index.html` never. The core lists the files once, at start. A hashed file that is not there answers 404 with
   `page_file_gone`: the page was loaded before an update.
 - Pages declare who they are for (`meta.access`), which hides them; the server decides. `meta.section` keeps
-  the navigation entry lit on the pages below it. What an account may not do is hidden, not greyed out,
+  the navigation entry lit on the pages below it. A list of permissions in `meta.access` asks for any of them. What an account may not do is hidden, not greyed out,
   except on a device: its controls stay, disabled, with the reason, since their state is still worth seeing.
 - Rights are followed live. The `identity` message replaces the permissions of the session, and a page that may no
   longer be seen gives way to Home. What can be driven, how far and whose limit it is come from the topic `access`
@@ -932,7 +1201,7 @@ devices it knows. `node --expose-gc scripts/history-measures.mjs <folder>` measu
 - A layout that changed elsewhere never replaces work under way: if only what is missing differs, the editing goes on
   from the new revision; otherwise the user keeps one of the two versions. An error of the server is shown on the
   card or the section that its `path` names. What is `missing` is hidden when looking, and named, with a way to remove it, when editing.
-- **Automations** are the third entry of the navigation, on a phone too, where integrations are under "More": they are used every day,
+- **Automations** are the third entry of the navigation, on a phone too: they are used every day,
   by people who set nothing up. `stores/automations.ts` follows the topic `automations` while a page needs it and reads the list again when a
   revision or a refusal changes. `composables/automation-run.ts` starts and stops one the same way everywhere: it reads the automation at that moment, asks once if
   `confirm` names something, and sends the `revision` it asked about.
@@ -945,6 +1214,9 @@ devices it knows. `node --expose-gc scripts/history-measures.mjs <folder>` measu
 - The visual editor (`components/automation/rules`) edits places, which are the JSON pointers of the server (`automations/content.ts`). It replaces only what is at the
   place, so a key it does not know stays. One item is open at a time, and what it contains is always there. A problem is said at the closest place on screen
   (`automations/problems.ts`), up to the whole: none is lost. A device is never chosen for someone.
+- **Blueprints** (`views/Blueprint*.vue`) are reached from the list of automations. An automation made from one shows what it asks for (`rules/LinkedBody.vue`), each type with
+  its own field, and never the rules. Critical controls are accepted one by one, by name (`rules/AcceptedControls.vue`). What a blueprint says of itself is shown as text only. Before an
+  import, its whole text is shown; before a change, the lines that differ and what happens to each automation.
 - An automation says whose rights it has, and next to "Save", whose it will have. A save from elsewhere never replaces work under way: the user keeps one of
   the two versions. One deleted meanwhile is made again by "Save".
 - A pattern being played is a line at the bottom of the card, with a button to end it.
@@ -954,21 +1226,32 @@ devices it knows. `node --expose-gc scripts/history-measures.mjs <folder>` measu
 - Levels are dragged relatively, so that a touch alone never changes an intensity. A critical capability asks for
   confirmation when it leaves its safe value, never on the way back.
 - The general stop goes over the WebSocket, then over HTTP if that fails or shows no sign of life within a second.
-  Its button stays usable while everything is stopped. The notice also opens a lock left closed.
-  Dialogs carry their own, the page's being behind them.
+  Its button stays usable while everything is stopped, and shows it: colours reversed, and the state as its text, with a warning when a device did not confirm its stop or did not get it. The notice also opens a lock left closed.
+  While a dialog is open, `PageStop.vue` draws the button of the page in the layer of that dialog, at the place measured on the page: it does not move,
+  is not dimmed, and does not close the dialog. Tab goes from the last control of the dialog to it, then to the first. So every dialog is an `AppDialog`,
+  which starts lower when it would reach under the button, and says to screen readers whether everything is stopped, the notice being behind it.
+  The page keeps its place while its scrolling is blocked (`theme.css`), so that the header and the notice stay in view.
 - Nothing may appear above a control while it is in use: a refused command is shown at the bottom of the card.
 - **The store** is the page of integrations: those that are here, then those that can be installed. `stores/catalog.ts` follows the topic `store` for
-  whoever holds `integrations.manage`, which gives the count next to the navigation entry, and next to "More" on a phone. `GET /store` is read only while the
+  whoever holds `integrations.manage`, which gives the count next to its name in the settings. `GET /store` is read only while the
   page is open, because reading it makes the server ask GitHub, and again when `revision` changes. A version that changes, or a repair, reads the
   translations again. What each integration offers is worked out in one place (`offersOf` in `integrations/catalog.ts`): nothing of the store to
-  who may not install, nor on an official one.
+  who may not install, nor on an official one. Every card leads to the issues of its repository, that of Nexum+ for an official one. The
+  server makes this address (`issuesUrl`) from a checked `owner/name`, never from an address someone else wrote; without a repository there is no link.
 - Installing, updating and repairing are one dialog (`InstallDialog.vue`) over `integrations/preview-flow.ts`. A download cannot be stopped: left
   midway, its preview is thrown away when it arrives. After a refusal the preview starts again, unless the server still has it. Names, descriptions, notes
   and error messages of an author are text, wrapped and cut, never HTML or Markdown.
 - An entry whose integration was removed stays among the configured ones, as not installed, and can be removed there for good.
 - Integration forms are generic (`FlowDialog.vue`): fields, errors and steps all come from the server.
-- The guided setup is `OnboardingView` (language, administrator) then `SetupView` (name, recommended integrations).
-  Left halfway, it is offered again on Home, to the oldest account only.
+- The guided setup is `OnboardingView` (language, administrator) then `SetupView` (sound, name, recommended integrations). A page
+  that is loaded again goes on at the first step left pending. Left halfway, it is offered again on Home, to the oldest account only.
+- **Sound** (`stores/sound.ts`, `audio/player.ts`): a switch in the account menu, the click being the gesture browsers require. It is kept in the browser, as is its name. A page
+  that was loaded again has no gesture yet: any click gives it one, and until then a notice says that the browser blocks the sound, with a button. Streams
+  are read with `fetch` and scheduled part by part with Web Audio, so that they start before they are complete; this works without HTTPS too.
+- `stores/audio.ts` follows the topic `audio`. `TargetChoice.vue` is how targets are chosen: by default (`DefaultOutputs.vue`, with the test sound) in the
+  guided setup and on the audio page of the settings, for each device (`DeviceOutputs.vue`) on that page and in its own settings. In the guided setup this browser
+  can be ticked before its sound is on: that turns it on, and it is chosen once the server knows it. The audio page is for whoever holds `system.manage` or
+  `devices.configure`: the default, the test and the browsers to rename or forget only show with the first, and a device can only be changed by whoever configures it. The last output ticked cannot be removed. Where the last sound of a device was not heard is said at the bottom of its card.
 - **The log** (`/log`) is hidden, with its requests, from whoever does not hold `history.view`; so are the curves of a device,
   the runs of an automation and the settings of the recording. `composables/log-feed.ts` puts the pages of `GET /log`
   and the topic `log` together by id. A line that did not change stays the same object (`history/lines.ts`), so that only
@@ -981,7 +1264,7 @@ devices it knows. `node --expose-gc scripts/history-measures.mjs <folder>` measu
   highest as a band, nothing where nobody knew the value. A curve asks for about one point every two pixels, only once it is on
   screen, and goes on only while it is and the page is in front. The arrow keys move the reading as the pointer does.
 - **The update of the server** is a card of the system page (`components/system/UpdateCard.vue`). `stores/update.ts` follows the topic `system/update` for whoever holds
-  `system.update`, which gives the mark next to the navigation entry, and for the others while the page shows it. `GET /system/update` is read for what the topic only names
+  `system.update`, which gives the count next to "System" in the settings, and for the others while the page shows it. `GET /system/update` is read for what the topic only names
   (`answerMark` in `update/status.ts`): when the page is open, or when an outcome is still to be read. The outcome shows on every page until someone who may update closes it.
 - Installing works as in the store: both are `composables/two-steps.ts`. What is in use comes from the preview, or from the refusal of the confirmation. `composables/live-blockers.ts`
   takes out what is known to have ended (an automation, everything after a general stop, a last command 10 seconds later); for the rest the user asks again, which installs when
@@ -996,11 +1279,28 @@ devices it knows. `node --expose-gc scripts/history-measures.mjs <folder>` measu
 
 ## Build order
 
-Lots 1 to 9 are built. Lot 3 was only tried against simulated devices: none of its integrations has
-driven real hardware yet. The installer, the service, the update from the interface, its two ways back, the
+Lots 1 to 12 are built. Of the integrations of lot 3, the 2B and the Coyote 3.0 were tried by their owner on
+a Raspberry Pi 4, and Voices was played there with eSpeak NG on the outputs of the server; the others have not
+driven real hardware yet. The MCP server of lot 10 was tried with the official client library and by hand, not
+with an assistant. The sound of lot 11 was played to its end by `aplay` on the Pi and by one browser on a PC,
+and cut by the general stop in both, but nobody listened: no speaker was plugged in and the page was muted. It
+was not tried on a phone nor in two browsers at once, and no real speaker has fetched a sound.
+
+Of lot 12, the two kinds of token, the controls kept for a person, the stop button and the guided setup with
+its sound step were tried in a browser on a PC. One sound per output was seen on the Pi with `aplay`: a test
+sound took the place of a beep on one output, and both played on two. The stop of the 2B by its own command
+was confirmed by the box on the Pi, in low power only, with its levels at zero. The Airbox integration 0.2,
+with its re-arming, was only tried against a pretend Airbox. Blueprints and the button trigger were tried in a
+browser with a virtual device and a stand-in for GitHub, not against GitHub itself. The name on the network
+was tried on the Pi, next to avahi, from a PC under Windows 11: `nexum.local` opened, another machine that
+asked for the name was refused it, a server started while the name was taken became `nexum-2.local` and kept
+it after a restart. The other machine was played by `avahi-publish`: two real servers, a phone, a Mac, Wi-Fi
+and the installer's own line were not tried.
+
+The installer, the service, the update from the interface, its two ways back, the
 return to the previous version and the removal of lot 9 were tried on a Raspberry Pi 4 under Debian 13 (arm64),
 against a stand-in for GitHub: the repository is not public, no release was made by the workflows, and nothing
-was tried on x64, on Debian 12 or with a serial device plugged in. The sizes and speeds measured for the
+was tried on x64 or on Debian 12. The sizes and speeds measured for the
 log and the history of lot 8 come from a PC, not from an SD card. The store of lot 7 was only tried against a
 stand-in for GitHub on the same machine: the list repository does not exist yet and no community integration
 is published.
@@ -1018,7 +1318,7 @@ is published.
    2. Integrations that can be tried on real hardware, trials still to do: 2B (serial), Buttplug (through
       Intiface, network), DG-LAB Coyote 2 and 3 (Bluetooth, streamed waveforms).
    3. Integrations without hardware at hand, delivered as not verified on a device: ZC95, ET-312, SlvCtrl+
-      components. Voices (speech on the Pi's audio output), to try on the Pi.
+      components. Voices (speech), tried on the Pi with eSpeak NG, not with Piper.
    Airbox is a community integration: it waits for the store.
 4. Accounts and rights refined (decision 16): custom roles, restrictions per account (devices, highest
    sensitivity, own ceilings, expiry), access tokens with their own narrower rights and restrictions, a
@@ -1030,4 +1330,10 @@ is published.
 9. Release: installer, self-update (check, notice, install from the interface, return to the previous version;
    an open tab reloads when its page files are gone after an update),
    a page for those who come from SlvCtrl+ (nothing is imported), documentation, SDK freeze
-10. MCP server, on the rights, limits and log of lots 2, 4 and 8 (after 1.0 unless decided otherwise)
+10. MCP server, on the rights, limits and log of lots 2, 4 and 8
+11. Audio outputs (decision 22): the server's own, browsers and apps, speakers brought by integrations; SDK 1.1
+12. Before the first release: tokens of two kinds with explicit permissions (decision 16); capabilities kept for
+    a person, in the SDK 1.1 (decision 23); one sound per output, the test sound and the sound step of the
+    guided setup; the states of the stop button; a link to report a bug on each integration; the 2B stopped by
+    its own command; the button trigger and blueprints (decision 24); the name on the network, `nexum.local`
+    (decision 25)

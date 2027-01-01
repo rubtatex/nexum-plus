@@ -3,9 +3,10 @@ import { watch } from 'vue';
 import { createRouter, createWebHistory, type RouteLocation, type RouteLocationRaw } from 'vue-router';
 import { usePageStore } from '../stores/page.ts';
 import { useSessionStore } from '../stores/session.ts';
+import { SETTINGS_PAGES } from './settings-pages.ts';
 
-/** Who a page is for. Only a convenience: the server decides what is really allowed. */
-export type ViewAccess = 'signed-out' | 'signed-in' | Permission;
+/** Who a page is for: with a list, whoever holds one of them. Only a convenience: the server decides what is really allowed. */
+export type ViewAccess = 'signed-out' | 'signed-in' | Permission | readonly Permission[];
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -79,8 +80,39 @@ export const router = createRouter({
           path: 'new-automation',
           name: 'automation-new',
           component: () => import('../views/AutomationEditView.vue'),
-          props: ({ query }) => ({ kind: query.kind === 'script' ? 'script' : 'rules', copyOf: typeof query.from === 'string' ? query.from : undefined }),
+          props: ({ query }) => ({
+            kind: query.kind === 'script' ? 'script' : query.kind === 'blueprint' || query.blueprint ? 'blueprint' : 'rules',
+            copyOf: typeof query.from === 'string' ? query.from : undefined,
+            blueprint: typeof query.blueprint === 'string' ? query.blueprint : undefined,
+          }),
           meta: { access: 'automations.manage', section: 'automations' },
+        },
+        {
+          path: 'blueprints',
+          name: 'blueprints',
+          component: () => import('../views/BlueprintsView.vue'),
+          meta: { access: 'automations.manage', section: 'automations' },
+        },
+        {
+          path: 'blueprints/:id',
+          name: 'blueprint',
+          component: () => import('../views/BlueprintView.vue'),
+          props: true,
+          meta: { access: 'automations.manage', section: 'automations', parent: 'blueprints' },
+        },
+        {
+          path: 'blueprints/:id/edit',
+          name: 'blueprint-edit',
+          component: () => import('../views/BlueprintEditView.vue'),
+          props: true,
+          meta: { access: 'automations.manage', section: 'automations', parent: 'blueprint' },
+        },
+        {
+          // Not under `blueprints`, for the same reason.
+          path: 'new-blueprint',
+          name: 'blueprint-new',
+          component: () => import('../views/BlueprintEditView.vue'),
+          meta: { access: 'automations.manage', section: 'automations', parent: 'blueprints' },
         },
         {
           path: 'log',
@@ -89,22 +121,36 @@ export const router = createRouter({
           meta: { access: 'history.view' },
         },
         {
-          path: 'integrations',
+          path: 'settings',
+          name: 'settings',
+          component: () => import('../views/settings/SettingsView.vue'),
+          meta: { access: SETTINGS_PAGES.flatMap(({ access }): Permission | readonly Permission[] => access) },
+        },
+        {
+          path: 'settings/integrations',
           name: 'integrations',
           component: () => import('../views/IntegrationsView.vue'),
-          meta: { access: 'integrations.manage' },
+          meta: { access: 'integrations.manage', section: 'settings' },
+        },
+        // Its former address. The query follows.
+        { path: 'integrations', redirect: { name: 'integrations' } },
+        {
+          path: 'settings/audio',
+          name: 'audio',
+          component: () => import('../views/settings/AudioView.vue'),
+          meta: { access: ['system.manage', 'devices.configure'], section: 'settings' },
         },
         {
           path: 'settings/system',
           name: 'system',
           component: () => import('../views/settings/SystemView.vue'),
-          meta: { access: 'system.view' },
+          meta: { access: 'system.view', section: 'settings' },
         },
         {
           path: 'settings/users',
           name: 'users',
           component: () => import('../views/settings/UsersView.vue'),
-          meta: { access: 'users.manage' },
+          meta: { access: 'users.manage', section: 'settings' },
         },
         {
           path: 'settings/account',
@@ -122,7 +168,7 @@ export function canOpen(access: ViewAccess): boolean {
   const session = useSessionStore();
   if (access === 'signed-out') return session.status !== 'signed-in';
   if (access === 'signed-in') return session.status === 'signed-in';
-  return session.can(access);
+  return typeof access === 'string' ? session.can(access) : access.some((permission) => session.can(permission));
 }
 
 router.beforeEach(async (to): Promise<true | RouteLocationRaw> => {

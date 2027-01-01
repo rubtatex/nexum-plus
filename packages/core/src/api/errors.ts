@@ -10,9 +10,9 @@ export interface ErrorDetails {
   refusal?: RefusalDetail;
   /** Where in the body, as a JSON pointer: `/sections/0/cards/2`. */
   path?: string;
-  /** Only with the code `invalid_automation`: everything that is wrong with it. */
+  /** Only with the codes `invalid_automation` and `invalid_blueprint`: everything that is wrong with it. */
   problems?: Problem[];
-  /** Only with the code `device_in_use`: what has to end first. */
+  /** With the code `device_in_use`: what has to end first. With `blueprint_in_use`: the automations that use it. */
   blockers?: Blocker[];
   /** Only with the code `too_old`: the version to install before the one that was asked. */
   version?: string;

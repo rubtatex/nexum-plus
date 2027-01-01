@@ -2,11 +2,12 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { icons } from '../../brand/icons.ts';
+import { useSoundFailures } from '../../composables/sound-failures.ts';
 import { useErrorText } from '../../composables/action.ts';
 import type { DevicePanel } from '../../composables/device-panel.ts';
 
 /**
- * The end of a card: patterns being played, then what was refused. Last, so that nothing appears above a control
+ * The end of a card: patterns being played, the outputs its last sound failed on, then what was refused. Last, so that nothing appears above a control
  * while it is in use.
  */
 const props = defineProps<{
@@ -23,6 +24,7 @@ const errorText = useErrorText();
 const playing = computed(() =>
   props.panel.playing.filter(({ key }) => props.capabilities === undefined || props.capabilities.includes(key)),
 );
+const silent = useSoundFailures(() => props.panel.state);
 const label = (text: string) => (props.named ? `${props.panel.name}, ${text}` : text);
 const say = (text: string) => (props.named ? `${props.panel.name}\u00A0: ${text}` : text);
 </script>
@@ -44,6 +46,7 @@ const say = (text: string) => (props.named ? `${props.panel.name}\u00A0: ${text}
       {{ t('device.endPattern') }}
     </v-btn>
   </div>
+  <v-alert v-if="silent" type="warning" :text="say(silent)" />
   <v-alert v-if="panel.endingError" type="error" :text="say(panel.endingError)" />
 
   <div v-if="panel.refusal" class="refusal">

@@ -11,7 +11,11 @@ import ProblemLine from './ProblemLine.vue';
 import ReferenceDialog from './ReferenceDialog.vue';
 
 /** The text of an automation, with its line numbers, and what is wrong at the end of each line. */
-const props = defineProps<{ editor: AutomationEditor }>();
+const props = defineProps<{
+  editor: Pick<AutomationEditor, 'text' | 'content' | 'problems' | 'pointed' | 'busy' | 'setText'>;
+  /** Of a blueprint, which names no device. */
+  blueprint?: boolean;
+}>();
 
 const { t } = useI18n();
 const say = useRuleText();
@@ -64,7 +68,7 @@ function onEnter(event: KeyboardEvent): void {
 
 <template>
   <div class="text-editor">
-    <v-btn :prepend-icon="icons.add" :disabled="editor.busy" class="align-self-start" @click="isReferring = true">{{ t('editor.reference') }}</v-btn>
+    <v-btn v-if="!blueprint" :prepend-icon="icons.add" :disabled="editor.busy" class="align-self-start" @click="isReferring = true">{{ t('editor.reference') }}</v-btn>
     <div class="code">
       <div class="numbers" aria-hidden="true">
         <div v-for="(_line, index) in lines" :key="index" class="number" :class="isMarked(index + 1) && `number--${severityAt(index + 1)}`">{{ index + 1 }}</div>
@@ -79,7 +83,7 @@ function onEnter(event: KeyboardEvent): void {
         <textarea
           ref="area"
           :value="editor.text"
-          :aria-label="t('editor.code')"
+          :aria-label="t(blueprint ? 'blueprints.text' : 'editor.code')"
           :disabled="editor.busy"
           class="area"
           wrap="off"

@@ -4,7 +4,10 @@ import type { CapabilityValue } from '@nexumplus/sdk';
  * What the text of an automation says, as data: the same keys and values as in the YAML, nothing completed nor
  * converted, so that an editor can work on either. `validate.ts` says what is accepted.
  */
-export type AutomationContent = {
+export type AutomationContent = RunnableContent | LinkedContent;
+
+/** What can be checked against devices and run: rules without any blueprint in them, or a script. See `blueprints/expand.ts`. */
+export type RunnableContent = {
   /** What happens when it is started while it runs. `ignore` when absent. */
   when_running?: 'ignore' | 'restart';
   /** Any of them starts it. It can always be started by hand. */
@@ -13,10 +16,21 @@ export type AutomationContent = {
   conditions?: Condition[];
   /**
    * Without it, nothing but a person may start an automation that moves something critical away from its safe
-   * value: nobody would be there to confirm.
+   * value: nobody would be there to confirm. A list accepts only the capabilities it names, `box.lock`: the one way
+   * where a blueprint is used, since a later version of it may drive others.
    */
-  allow_critical_unattended?: boolean;
+  allow_critical_unattended?: boolean | string[];
 } & ({ actions: Action[] } | { uses: ScriptUses; script: string });
+
+/** An automation made from a blueprint: which one, and what was put in its inputs. The rest is the blueprint's. */
+export interface LinkedContent {
+  blueprint: string;
+  with?: InputValues;
+  allow_critical_unattended?: boolean | string[];
+}
+
+/** By the key of the input. */
+export type InputValues = Record<string, Exclude<CapabilityValue, null>>;
 
 /** Everything a script may touch. */
 export interface ScriptUses {
@@ -56,6 +70,8 @@ export type Condition =
   | { not: Condition };
 
 export type Trigger =
+  /** Fires nothing: says that a person starts it, with the text of their button when it is not `true`. */
+  | { button: true | string }
   | { time: string; days?: Day[] }
   /** Fires when a known value that did not suit gives way to one that does; `changes` for any other value. */
   | (Source & Comparison)
@@ -93,9 +109,22 @@ export type Action = { note?: string } & (
   | { start_automation: string }
   | { stop_automation: string }
   | { finish: 'as_is' | 'safe' }
+  /** The actions of a blueprint. Replaced by them before anything is checked or run. */
+  | { blueprint: string; with?: InputValues }
 );
 
 export const isScript = (content: AutomationContent): content is Extract<AutomationContent, { script: string }> => 'script' in content;
+
+export const isLinked = (content: AutomationContent): content is LinkedContent => 'blueprint' in content;
+
+/** Anything but a button. */
+export const startsByItself = ({ triggers = [] }: Pick<RunnableContent, 'triggers'>): boolean => triggers.some((trigger) => !('button' in trigger));
+
+/** What the button that starts it says, when its author chose it. */
+export function buttonOf({ triggers = [] }: Pick<RunnableContent, 'triggers'>): string | null {
+  const labels = triggers.map((trigger) => ('button' in trigger ? trigger.button : true));
+  return labels.find((label) => typeof label === 'string') ?? null;
+}
 
 export const isRange = <Bound>(value: unknown): value is Range<Bound> => typeof value === 'object' && value !== null && 'between' in value;
 

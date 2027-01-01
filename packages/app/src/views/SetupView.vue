@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
+import SoundSetup from '../components/audio/SoundSetup.vue';
 import GeneralStopButton from '../components/GeneralStopButton.vue';
 import DiscoveryList from '../components/integrations/DiscoveryList.vue';
 import FlowDialog from '../components/integrations/FlowDialog.vue';
@@ -44,6 +45,7 @@ void begin();
 
 const step = computed(() => {
   if (!isReady.value) return undefined;
+  if (setup.setup?.sound === 'pending') return 'sound';
   if (setup.setup?.settings === 'pending') return 'name';
   return setup.setup?.integrations === 'pending' ? 'integrations' : 'done';
 });
@@ -69,7 +71,17 @@ const finish = (state: 'done' | 'skipped') => run(() => setup.update({ integrati
 </script>
 
 <template>
-  <SignedOutLayout v-if="step === 'name'" :title="t('setup.name')" :step="3">
+  <SignedOutLayout v-if="step === 'sound'" :title="t('audio.title')" :step="3">
+    <template v-if="devices.summaries?.size" #above>
+      <div class="d-flex justify-end"><GeneralStopButton /></div>
+      <StopNotice />
+    </template>
+    <SoundSetup />
+    <v-alert v-if="error" type="error" class="mt-4" :text="error" />
+    <v-btn color="primary" block class="mt-6" :loading="busy" @click="run(() => setup.update({ sound: 'done' }))">{{ t('common.continue') }}</v-btn>
+  </SignedOutLayout>
+
+  <SignedOutLayout v-else-if="step === 'name'" :title="t('setup.name')" :step="4">
     <v-form v-model="valid" @submit.prevent="saveName">
       <v-text-field
         v-model="name"
@@ -87,7 +99,7 @@ const finish = (state: 'done' | 'skipped') => run(() => setup.update({ integrati
     </v-form>
   </SignedOutLayout>
 
-  <SignedOutLayout v-else-if="step === 'integrations'" :title="t('setup.integrations')" :step="4" wide>
+  <SignedOutLayout v-else-if="step === 'integrations'" :title="t('setup.integrations')" :step="5" wide>
     <template v-if="devices.summaries?.size" #above>
       <div class="d-flex justify-end"><GeneralStopButton /></div>
       <StopNotice />

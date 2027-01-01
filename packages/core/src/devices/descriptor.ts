@@ -40,6 +40,7 @@ export function parseDescriptor(input: unknown): CompleteDescriptor {
     capabilities,
     cards,
     minCommandIntervalMs: descriptor.minCommandIntervalMs ?? DEFAULT_COMMAND_INTERVAL_MS,
+    playsAudio: descriptor.playsAudio ?? false,
   };
 }
 
@@ -178,11 +179,18 @@ function checkCapability(capability: Capability, all: readonly Capability[]): vo
       if (!other || other === capability || !isNumeric(other)) {
         fail(`pattern.with "${companion}" is not another number of this device`);
       }
+      if (other?.isPersonOnly) fail(`pattern.with "${companion}" is for a person only`);
     }
   }
   if (capability.isStopOptional) {
     if (capability.role !== 'lock') fail('isStopOptional is only for a lock');
     if (safeValue === null) fail('isStopOptional needs a safeValue');
+  }
+  if (capability.isPersonOnly) {
+    // The server sends safe values by itself, and plays patterns.
+    if (safeValue !== null) fail('isPersonOnly needs a null safeValue');
+    if (capability.isAdjustable) fail('isPersonOnly does not go with isAdjustable');
+    if ('pattern' in capability && capability.pattern) fail('isPersonOnly does not go with a pattern');
   }
 
   // Someone may make an adjustable one sensitive later.

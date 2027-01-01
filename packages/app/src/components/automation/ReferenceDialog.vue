@@ -19,7 +19,8 @@ const deviceItems = computed(() => devices.list.map(({ id, name }) => ({ value: 
 const keyItems = computed(() => {
   const { capabilities = [], attributes = [] } = devices.descriptions.get(device.value ?? '') ?? {};
   return [
-    ...capabilities.map((capability) => ({ value: capability.key, title: capability.group ? `${capability.group}, ${capability.name}` : capability.name })),
+    // One for a person only may still be looked at, unless it has no value.
+    ...capabilities.filter(({ kind, isPersonOnly }) => !(isPersonOnly && kind === 'action')).map((capability) => ({ value: capability.key, title: capability.group ? `${capability.group}, ${capability.name}` : capability.name })),
     ...attributes.map((attribute) => ({ value: attribute.key, title: attribute.name })),
   ];
 });

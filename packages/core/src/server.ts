@@ -1,3 +1,4 @@
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
@@ -5,7 +6,11 @@ import { fastify, LogController, type FastifyBaseLogger, type FastifyError } fro
 import { Accounts, type Auth } from './access/accounts.ts';
 import { authenticateCookie, checkOrigin, installAccessControl, type RouteAccess } from './access/guard.ts';
 import { createKnownHosts } from './access/hosts.ts';
+import { Audio } from './audio/audio.ts';
+import type { AudioSystem } from './audio/system.ts';
 import { Automations } from './automations/automations.ts';
+import { Blueprints } from './blueprints/blueprints.ts';
+import { BlueprintLibrary } from './blueprints/library.ts';
 import { Dashboards } from './dashboards/dashboards.ts';
 import { Commands } from './devices/commands.ts';
 import type { DeviceTimeouts } from './devices/device.ts';
@@ -22,12 +27,15 @@ import { IntegrationManager } from './integrations/manager.ts';
 import { listMdnsTypes, readManifests } from './integrations/manifests.ts';
 import { IntegrationTranslations } from './integrations/translations.ts';
 import { GeneralStop } from './safety/general-stop.ts';
+import { NetworkName, type NetworkNameSystem } from './system/network-name.ts';
 import { Settings } from './system/settings.ts';
 import type { ApiContext, App } from './api/context.ts';
 import { ApiError } from './api/errors.ts';
 import { API_PREFIX } from './api/prefix.ts';
 import { installOpenApi } from './api/openapi.ts';
 import { registerAutomationRoutes } from './api/routes/automations.ts';
+import { registerBlueprintRoutes } from './api/routes/blueprints.ts';
+import { registerAudioRoutes } from './api/routes/audio.ts';
 import { registerAuthRoutes } from './api/routes/auth.ts';
 import { registerCardRoutes } from './api/routes/cards.ts';
 import { registerDashboardRoutes } from './api/routes/dashboards.ts';
@@ -35,6 +43,7 @@ import { registerDeviceRoutes } from './api/routes/devices.ts';
 import { registerDiscoveryRoutes } from './api/routes/discovery.ts';
 import { registerHistoryRoutes } from './api/routes/history.ts';
 import { registerIntegrationRoutes } from './api/routes/integrations.ts';
+import { registerMcpRoutes } from './api/routes/mcp.ts';
 import { registerOnboardingRoutes } from './api/routes/onboarding.ts';
 import { registerSafetyRoutes } from './api/routes/safety.ts';
 import { registerSettingsRoutes } from './api/routes/settings.ts';
@@ -47,7 +56,7 @@ import { RealtimeGateway, type GatewayOptions } from './realtime/gateway.ts';
 import { StateStore } from './state/state-store.ts';
 import type { Storage } from './storage/storage.ts';
 import { GitHub, type GitHubAddresses, type GitHubOptions } from './store/github.ts';
-import type { Repository } from './store/repository.ts';
+import { PROJECT_REPOSITORY, type Repository } from './store/repository.ts';
 import { Store, type StoreOptions } from './store/store.ts';
 import { VersionsFolder } from './store/versions-folder.ts';
 import type { Installation } from './update/installation.ts';
@@ -100,6 +109,10 @@ export interface ServerOptions {
   history?: HistoryOptions;
   /** What devices are reached with. None by default. Each part comes with its own scanner. */
   hardware?: Hardware;
+  /** How the machine makes sound. By default it has no output. */
+  audio?: { system?: AudioSystem };
+  /** Gives the server a name on the local network. Without it, nothing is ever announced. */
+  networkName?: NetworkNameSystem;
   /** What else looks for devices. */
   scanners?: readonly Scanner[];
   timeouts?: DeviceTimeouts & { setupMs?: number; flowStepMs?: number; flowLifetimeMs?: number };
@@ -123,6 +136,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
   });
   defineHealthTopic(state);
   const settings = new Settings(storage.settings);
+  const networkName = new NetworkName({ settings, log, system: options.networkName });
   const { timeouts } = options;
   const installed = readManifests(options.integrationsPath ?? INTEGRATIONS_PATH, log);
   const shipped = new Set(installed.keys());
@@ -139,6 +153,19 @@ export async function createServer(options: ServerOptions): Promise<Server> {
     onSettled: (device) => generalStop.refreshKept(device),
     log,
   });
+  const audio = new Audio({
+    storage,
+    devices,
+    state,
+    log,
+    system: options.audio?.system,
+    requireRunning: () => generalStop.requireRunning(),
+    getAddress: () => app.server.address() as AddressInfo | null,
+  });
+  generalStop.onChange(({ action }) => {
+    if (action === 'stopped') void audio.stopAll();
+  });
+  accounts.onAccessChange(() => audio.refreshTargets());
   const { hardware = {} } = options;
   const transports = new TransportHub(hardware);
   const integrations = new IntegrationManager({
@@ -146,6 +173,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
     storage,
     devices,
     transports,
+    audio,
     log,
     setupTimeoutMs: timeouts?.setupMs,
   });
@@ -164,7 +192,9 @@ export async function createServer(options: ServerOptions): Promise<Server> {
     log,
   });
   integrations.onChange(() => discovery.refresh());
-  const automations = new Automations({ storage, accounts, devices, commands, generalStop, state, log });
+  integrations.onChange(() => audio.refreshTargets());
+  const library = new BlueprintLibrary(storage);
+  const automations = new Automations({ storage, blueprints: library.find, accounts, devices, commands, generalStop, state, log });
   const dashboards = new Dashboards({ storage, accounts, devices, cards, hasAutomation: (id) => automations.has(id) });
   automations.onListChange(() => dashboards.refresh());
   // A hidden device may be removed for good.
@@ -181,10 +211,12 @@ export async function createServer(options: ServerOptions): Promise<Server> {
   integrations.onCodeChange(() => translations.forget());
   const { github: addresses, index = '', fetch, idleTimeoutMs, timers, previewLifetimeMs } = options.store;
   const github = addresses && new GitHub({ addresses, index, log, ...(fetch && { fetch }), ...(idleTimeoutMs && { idleTimeoutMs }) });
+  const blueprints = new Blueprints({ storage, library, automations, github });
   const store = new Store({
     folder: versions,
     github,
     indexSource: index,
+    projectRepository: options.update?.repository ?? PROJECT_REPOSITORY,
     shipped,
     broken: community.broken,
     integrations,
@@ -197,7 +229,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
   const history = new History({ storage, devices, commands, automations, integrations, state, log, file: options.history });
   const update = new ServerUpdate({
     version: VERSION,
-    repository: { owner: 'rubtatex', name: 'nexum-plus' },
+    repository: PROJECT_REPOSITORY,
     installation: undefined,
     dataPath: options.store.path,
     ...options.update,
@@ -213,6 +245,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
     accounts,
     state,
     settings,
+    networkName,
     devices,
     commands,
     generalStop,
@@ -220,6 +253,8 @@ export async function createServer(options: ServerOptions): Promise<Server> {
     cards,
     dashboards,
     automations,
+    blueprints,
+    audio,
     translations,
     store,
     flows,
@@ -227,7 +262,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
     history,
     update,
   };
-  const gateway = new RealtimeGateway({ state, accounts, devices, dashboards, automations, commands, generalStop, log, ...options.realtime });
+  const gateway = new RealtimeGateway({ state, accounts, devices, dashboards, automations, commands, generalStop, audioClients: audio.clients, log, ...options.realtime });
 
   const app: App = fastify({
     loggerInstance: log,
@@ -253,21 +288,27 @@ export async function createServer(options: ServerOptions): Promise<Server> {
 
   // First of all when stopping: devices are made safe while everything they need still works.
   app.addHook('preClose', async () => {
+    const released = networkName.close();
     update.close();
     store.close();
     flows.close();
     automations.shutDown();
     await generalStop.shutDown();
+    await audio.close();
     await integrations.shutDown();
     await transports.close();
     await Promise.all([
       // Last to be told anything.
       history.close(),
+      released,
       Promise.race([Promise.all([store.settled(), update.settled()]), new Promise((resolve) => setTimeout(resolve, STORE_CLOSE_TIMEOUT_MS).unref())]),
     ]);
   });
 
   app.addHook('onClose', async () => accounts.close());
+
+  // Not before: the name would lead to a server that does not answer.
+  app.addHook('onListen', async () => networkName.start((app.server.address() as AddressInfo | null)?.address ?? '127.0.0.1'));
 
   await app.register(cookie);
   // Before access control: its hooks are what closes the socket of an upgrade request that is refused.
@@ -285,7 +326,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
       socket.terminate();
     },
   });
-  const routeAccess = installAccessControl(app, accounts, createKnownHosts(options.allowedHosts));
+  const routeAccess = installAccessControl(app, accounts, createKnownHosts(options.allowedHosts, () => networkName.host));
   await installOpenApi(app);
 
   await app.register(
@@ -302,7 +343,9 @@ export async function createServer(options: ServerOptions): Promise<Server> {
       registerDeviceRoutes(routes, context);
       registerDashboardRoutes(routes, context);
       registerAutomationRoutes(routes, context);
+      registerBlueprintRoutes(routes, context);
       registerCardRoutes(routes, context);
+      registerAudioRoutes(routes, context);
       registerSafetyRoutes(routes, context);
       registerIntegrationRoutes(routes, context);
       registerDiscoveryRoutes(routes, context);
@@ -310,6 +353,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
       registerUpdateRoutes(routes, context);
       registerHistoryRoutes(routes, context);
       registerTranslationRoutes(routes, context);
+      registerMcpRoutes(routes, context);
 
       routes.get('/openapi.json', { config: { access: 'public' }, schema: { hide: true } }, () => app.swagger());
 
@@ -332,6 +376,7 @@ export async function createServer(options: ServerOptions): Promise<Server> {
   history.start({ isHeld: update.isSettling });
   // Before the devices: they are not there yet, and their return is then no event.
   automations.start();
+  audio.start();
   integrations.start();
   store.start();
   update.start();

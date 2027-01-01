@@ -5,6 +5,7 @@ import {
   SENSITIVITIES,
 } from '@nexumplus/sdk';
 import { Type } from 'typebox';
+import { ChosenTargets } from './audio-schemas.ts';
 import { CEILING_SOURCES, DRIVE_REFUSALS } from '../access/refusals.ts';
 
 const strict = { additionalProperties: false };
@@ -83,6 +84,9 @@ const capabilityBase = {
   ),
   isAdjustable: Type.Optional(
     Type.Boolean({ description: 'Whether someone may choose its safe value and its sensitivity' }),
+  ),
+  isPersonOnly: Type.Optional(
+    Type.Boolean({ description: 'Refused (`person_only`) to automations, patterns and AI assistants, whatever their rights' }),
   ),
 };
 
@@ -229,6 +233,7 @@ export const DescriptorSchema = Type.Object(
       Type.Array(Type.Union([BlockCardSchema, Type.Object({ type: Type.Literal('custom'), key: Key }, strict)]), { maxItems: 32 }),
     ),
     minCommandIntervalMs: Type.Optional(Milliseconds),
+    playsAudio: Type.Optional(Type.Boolean()),
   },
   strict,
 );
@@ -290,6 +295,9 @@ export const DeviceSchema = Type.Object({
   adjustments: Type.Array(AdjustmentSchema, { description: 'What users chose for adjustable capabilities' }),
   userLimits: Type.Array(UserLimitSchema, { description: 'Limits set by users, only where there is one' }),
   keptAtStop: Type.Array(Type.String(), { description: 'Capabilities that a general stop leaves as they are' }),
+  audio: Type.Union([Type.Object({ targets: ChosenTargets }), Type.Null()], {
+    description: 'Null when it makes no sound. What each output does with its latest one is in the live topic, under `sound.<output>`',
+  }),
   access: DeviceAccessSchema,
 });
 

@@ -16,7 +16,8 @@ export async function installOpenApi(app: FastifyInstance): Promise<void> {
       },
       components: {
         securitySchemes: {
-          accessToken: { type: 'http', scheme: 'bearer' },
+          accessToken: { type: 'http', scheme: 'bearer', description: 'An API token' },
+          mcpToken: { type: 'http', scheme: 'bearer', description: 'An MCP token' },
           session: { type: 'apiKey', in: 'cookie', name: 'nexum_session' },
         },
       },
@@ -30,6 +31,7 @@ export async function installOpenApi(app: FastifyInstance): Promise<void> {
           ...schema,
           'x-access': access,
           ...((route.config?.session || SESSION_PERMISSIONS.has(access as Permission)) && { 'x-session-only': true, security: [{ session: [] }] }),
+          ...(route.config?.token && { 'x-token-only': route.config.token, security: [{ [route.config.token === 'mcp' ? 'mcpToken' : 'accessToken']: [] }] }),
           ...(access === 'public' && { security: [] }),
         },
       };

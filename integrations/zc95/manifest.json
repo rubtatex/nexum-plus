@@ -1,7 +1,7 @@
 {
   "id": "zc95",
   "name": "ZC95",
-  "description": "Four-channel e-stim box, over its serial port. Not yet tried on a real one.",
+  "description": "Four-channel e-stim box, over its serial port.",
   "version": "0.1.0",
   "apiVersion": 1,
   "official": true,

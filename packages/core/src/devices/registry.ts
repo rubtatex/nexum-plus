@@ -233,6 +233,25 @@ export class DeviceRegistry {
     return device;
   }
 
+  /** Where the sounds of this device are heard; null: where the server is by default. */
+  setAudioTargets(id: string, targets: string[] | null): Device {
+    const device = this.get(id);
+    this.#storage.devices.setAudioTargets(id, targets);
+    device.setAudioTargets(targets);
+    return device;
+  }
+
+  /** Outputs that are gone for good, for hidden devices too. Without any left, a device has no choice of its own. */
+  dropAudioTargets(gone: ReadonlySet<string>): void {
+    for (const { deviceId, targets } of this.#storage.devices.listAudioTargets()) {
+      const kept = targets.filter((target) => !gone.has(target));
+      if (kept.length === targets.length) continue;
+      const next = kept.length > 0 ? kept : null;
+      this.#storage.devices.setAudioTargets(deviceId, next);
+      this.find(deviceId)?.setAudioTargets(next);
+    }
+  }
+
   /** Only for a device its integration no longer declares, or whose entry goes away. */
   remove(device: Device): void {
     this.#storage.devices.delete(device.id);
@@ -292,6 +311,7 @@ export class DeviceRegistry {
       limits: this.#storage.devices.listLimits(record.id),
       adjustments: this.#storage.devices.listAdjustments(record.id),
       keptAtStop: this.#storage.devices.listKeptAtStop(record.id),
+      audioTargets: this.#storage.devices.listAudioTargets().find(({ deviceId }) => deviceId === record.id)?.targets ?? null,
       timeouts: this.#timeouts,
       onSummaryChange: (changed) => this.#publishSummary(changed),
       onError: (error, message) => this.#log.warn({ err: error, device: record.id }, message),

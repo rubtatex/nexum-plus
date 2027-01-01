@@ -1,8 +1,7 @@
 {
   "Voices": "Voix",
-  "Speaks on the audio output of the server, with Piper or eSpeak NG. Not yet tried on a Raspberry Pi.": "Parle sur la sortie audio du serveur, avec Piper ou eSpeak NG. Pas encore essayé sur un Raspberry Pi.",
+  "Speaks with Piper or eSpeak NG.": "Parle avec Piper ou eSpeak NG.",
   "No supported speech engine on this system: Linux is needed": "Aucun moteur vocal pris en charge sur ce système : il faut Linux",
-  "aplay was not found on the server": "aplay est introuvable sur le serveur",
   "espeak-ng was not found on the server": "espeak-ng est introuvable sur le serveur",
   "espeak-ng does not work on the server": "espeak-ng ne fonctionne pas sur le serveur",
   "The program must be named piper": "Le programme doit s’appeler piper",
@@ -17,8 +16,6 @@
   "Engine": "Moteur",
   "Piper (natural)": "Piper (naturel)",
   "eSpeak NG (light)": "eSpeak NG (léger)",
-  "Audio output": "Sortie audio",
-  "Default output": "Sortie par défaut",
   "Where is Piper on the server?": "Où se trouve Piper sur le serveur ?",
   "Path of the program": "Chemin du programme",
   "Path of the voice (.onnx)": "Chemin de la voix (.onnx)",

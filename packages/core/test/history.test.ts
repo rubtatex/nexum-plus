@@ -9,7 +9,7 @@ import type { ServerOptions } from '../src/server.ts';
 import { MIGRATIONS } from '../src/storage/migrations.ts';
 import { migrate } from '../src/storage/sqlite.ts';
 import { DESCRIPTOR, FakeBox, FIXTURES, startWithBoxes, useBoxes } from './fake-integration.ts';
-import { browser, connect, PASSWORD, signInAs, startTestServer, withToken, type TestServer } from './helpers.ts';
+import { API_PERMISSIONS, browser, connect, PASSWORD, signInAs, startTestServer, withToken, type TestServer } from './helpers.ts';
 
 function makePath(): string {
   const folder = mkdtempSync(join(tmpdir(), 'nexum-history-'));
@@ -50,8 +50,8 @@ async function someone({ server, send }: Awaited<ReturnType<typeof setUp>>, user
   return { send: browser(server, cookie), cookie: cookie!, id: created.body.id as string };
 }
 
-async function tokenOf(server: TestServer, send: ReturnType<typeof browser>, permissions?: Permission[]) {
-  const { status, body } = await send('POST', '/auth/tokens', { name: 'Script', ...(permissions && { permissions }) });
+async function tokenOf(server: TestServer, send: ReturnType<typeof browser>, permissions: Permission[] = API_PERMISSIONS) {
+  const { status, body } = await send('POST', '/auth/tokens', { kind: 'api', name: 'Script', permissions });
   expect(status).toBe(201);
   return withToken(server, body.token);
 }

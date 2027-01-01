@@ -18,8 +18,6 @@ export interface EspeakVoice {
 export interface VoiceEntry {
   name: string;
   voice: PiperVoice | EspeakVoice;
-  /** An output of ALSA. */
-  output: string;
   /** Percent. */
   volume: number;
   /** Percent of the normal speed. */
@@ -36,14 +34,12 @@ export const RATE = { min: 50, max: 200, step: 5, default: 100 };
 export const isPiperName = (path: string) => /^piper(?:-tts)?$/.test(basename(path));
 export const isModelName = (path: string) => /^[^-].*\.onnx$/i.test(basename(path));
 export const isLanguage = (text: string) => /^[a-z][a-z0-9-]{0,31}$/i.test(text);
-export const isOutput = (text: string) => /^[a-z][\w:=,.-]{0,127}$/i.test(text);
 
-export function parseEntry({ name, engine, program, model, language, output, volume, rate }: JsonObject): VoiceEntry {
-  if (typeof name !== 'string' || typeof output !== 'string' || !isOutput(output)) throw new Error('Not the data of a voice');
+export function parseEntry({ name, engine, program, model, language, volume, rate }: JsonObject): VoiceEntry {
+  if (typeof name !== 'string') throw new Error('Not the data of a voice');
   return {
     name,
     voice: parseVoice({ engine, program, model, language }),
-    output,
     volume: within(volume, VOLUME),
     rate: within(rate, RATE),
   };

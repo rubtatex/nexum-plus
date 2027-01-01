@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AUTOMATION_LIMITS } from '@nexumplus/core/api-limits';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { read, textAt, triggerKindOf } from '../../../automations/content.ts';
@@ -10,7 +11,7 @@ import DeviceState from './DeviceState.vue';
 import OptionalPart from './OptionalPart.vue';
 import RuleField from './RuleField.vue';
 
-/** What starts an automation by itself. */
+/** What starts an automation, by itself or with a button. */
 const props = defineProps<{ path: string }>();
 
 const { t } = useI18n();
@@ -46,6 +47,19 @@ const ends = computed(() => (['completed', 'stopped', 'failed', 'any'] as const)
       <DaysInput :model-value="value" @update:model-value="set" />
     </OptionalPart>
   </div>
+  <RuleField v-else-if="kind === 'button'" v-slot="{ id, wrong }" :label="t('editor.buttonLabel')" :path="`${path}/button`">
+    <v-text-field
+      :id="id"
+      :model-value="textAt(rules.content, `${path}/button`)"
+      :placeholder="t('automations.start')"
+      :maxlength="AUTOMATION_LIMITS.buttonLength"
+      :error="wrong"
+      :disabled="rules.locked"
+      hide-details
+      autocomplete="off"
+      @update:model-value="(value) => rules.set(`${path}/button`, value.trim() === '' ? true : value)"
+    />
+  </RuleField>
   <div v-else-if="kind === 'automation'" class="parts">
     <RuleField v-slot="{ id, wrong }" :label="t('editor.automation')" :path="`${path}/automation`">
       <v-select

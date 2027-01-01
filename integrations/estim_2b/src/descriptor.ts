@@ -94,13 +94,13 @@ function describeChannel(letter: 'A' | 'B'): Capability {
   };
 }
 
-/** The line that gives this value to a capability. */
+/** The line that gives this value to a capability. Throws rather than give one the box should never get. */
 export function toCommand(capability: string, value: CapabilityValue): string {
   switch (capability) {
     case 'channel_a':
-      return `A${Number(value)}`;
+      return `A${toWire(value, 0, MAX_LEVEL)}`;
     case 'channel_b':
-      return `B${Number(value)}`;
+      return `B${toWire(value, 0, MAX_LEVEL)}`;
     case 'power':
       return value === 'high' ? HIGH_POWER : LOW_POWER;
     case 'mode': {
@@ -110,10 +110,16 @@ export function toCommand(capability: string, value: CapabilityValue): string {
     }
     default: {
       const parameter = PARAMETERS.find(({ key }) => key === capability);
-      if (parameter) return `${parameter.slot.toUpperCase()}${Number(value)}`;
+      if (parameter) return `${parameter.slot.toUpperCase()}${toWire(value, MIN_PARAMETER, MAX_PARAMETER)}`;
     }
   }
   throw new Error(`Nothing to send for "${capability}"`);
+}
+
+/** The server already checks, but the box does not: it would take 101. */
+function toWire(value: CapabilityValue, min: number, max: number): number {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) return value;
+  throw new RangeError(`Not a whole number from ${min} to ${max}: ${value}`);
 }
 
 /** Every capability has a value: null for a parameter of another mode, and for a mode that is not known. */

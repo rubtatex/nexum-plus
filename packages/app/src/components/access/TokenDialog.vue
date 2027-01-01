@@ -2,7 +2,7 @@
 import type { AccessToken, Permission } from '@nexumplus/core/api-types';
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { TOKEN_PERMISSIONS } from '../../access/permissions.ts';
+import { TOKEN_KINDS, TOKEN_PERMISSIONS, type TokenKind } from '../../access/permissions.ts';
 import { icons } from '../../brand/icons.ts';
 import { useAction } from '../../composables/action.ts';
 import { useGrant } from '../../composables/grant.ts';
@@ -26,6 +26,8 @@ const action = useAction();
 const { busy, error, run } = action;
 const { form: grant, start, changes, field } = useGrant(action);
 
+/** Chosen first, and for good. */
+const kind = ref<TokenKind>();
 const name = ref('');
 const permissions = ref<Permission[]>([]);
 const valid = ref(false);
@@ -35,14 +37,25 @@ const copied = ref(false);
 const canCopy = window.isSecureContext;
 
 /** What it gives now, rather than what was once chosen: anything beyond what its owner holds is refused. */
-const before = computed(
-  () => props.token?.effective.permissions ?? TOKEN_PERMISSIONS.filter((permission) => session.can(permission)),
+const before = computed(() => props.token?.effective.permissions ?? []);
+const isSame = computed(
+  () =>
+    permissions.value.length === before.value.length &&
+    permissions.value.every((permission) => before.value.includes(permission)),
 );
+/** No token is without rights. One whose owner lost them all may still be renamed. */
+const canSubmit = computed(() => permissions.value.length > 0 || (props.token !== undefined && isSame.value));
+
+function chooseKind(chosen: TokenKind): void {
+  kind.value = chosen;
+  permissions.value = permissions.value.filter((permission) => TOKEN_PERMISSIONS[chosen].includes(permission));
+}
 
 watch(open, (isOpen) => {
   if (!isOpen) return;
   // It may be opened again before it has finished closing.
   reset();
+  kind.value = props.token?.kind;
   name.value = props.token?.name ?? '';
   permissions.value = [...before.value];
   start(props.token?.effective);
@@ -61,16 +74,14 @@ async function submit(): Promise<void> {
     return;
   }
   const { token } = props;
-  const isSame =
-    permissions.value.length === before.value.length &&
-    permissions.value.every((permission) => before.value.includes(permission));
-  const rest = { ...(!isSame && { permissions: permissions.value }), ...changes() };
+  if (!kind.value || !canSubmit.value) return;
+  const chosen = kind.value;
   const done = await run(async () => {
     if (token) {
-      const body = { ...(name.value.trim() !== token.name && { name: name.value.trim() }), ...rest };
+      const body = { ...(name.value.trim() !== token.name && { name: name.value.trim() }), ...(!isSame.value && { permissions: permissions.value }), ...changes() };
       if (Object.keys(body).length > 0) await api.tokens.update(token.id, body);
     } else {
-      secret.value = (await api.tokens.create({ name: name.value.trim(), ...rest })).token;
+      secret.value = (await api.tokens.create({ kind: chosen, name: name.value.trim(), permissions: permissions.value, ...changes() })).token;
     }
     emit('saved');
   });
@@ -108,23 +119,39 @@ function reset(): void {
       <v-alert type="warning" :text="t('account.tokenCreated')" />
     </template>
     <v-form v-else id="token" v-model="valid" @submit.prevent="submit">
-      <LabeledField v-slot="{ id }" :label="t('fields.tokenName')">
-        <v-text-field
-          :id="id"
-          v-model="name"
-          :rules="[rules.required]"
-          maxlength="64"
-          autocomplete="off"
-          :autofocus="!token"
-        />
-      </LabeledField>
-      <details ref="rights" :open="token !== undefined">
-        <summary class="summary">
-          <v-icon :icon="icons.unfold" size="14" class="summary__icon" />{{ t('access.title') }}
-        </summary>
-        <PermissionFields v-model="permissions" :available="TOKEN_PERMISSIONS" class="mb-4" />
-        <AccessFields v-model="grant" :error="error" :field="field" />
-      </details>
+      <div v-if="token" class="muted mb-3">{{ t(`account.tokenKinds.${token.kind}`) }}</div>
+      <div v-else class="kinds" role="group" :aria-label="t('account.tokenKind')">
+        <v-btn
+          v-for="choice in TOKEN_KINDS"
+          :key="choice"
+          :color="kind === choice ? 'selected' : 'raised'"
+          :class="{ 'text-accent': kind === choice }"
+          :aria-pressed="kind === choice"
+          :disabled="busy"
+          @click="chooseKind(choice)"
+        >
+          {{ t(`account.tokenKinds.${choice}`) }}
+        </v-btn>
+      </div>
+      <template v-if="kind">
+        <LabeledField v-slot="{ id }" :label="t('fields.tokenName')">
+          <v-text-field
+            :id="id"
+            v-model="name"
+            :rules="[rules.required]"
+            maxlength="64"
+            autocomplete="off"
+            :autofocus="!token"
+          />
+        </LabeledField>
+        <details ref="rights" open>
+          <summary class="summary">
+            <v-icon :icon="icons.unfold" size="14" class="summary__icon" />{{ t('access.title') }}
+          </summary>
+          <PermissionFields v-model="permissions" :available="TOKEN_PERMISSIONS[kind]" class="mb-4" />
+          <AccessFields v-model="grant" :error="error" :field="field" />
+        </details>
+      </template>
       <v-alert v-if="error && !field" type="error" class="mt-4" :text="error" />
     </v-form>
     <template v-if="secret" #actions>
@@ -133,7 +160,7 @@ function reset(): void {
     </template>
     <template v-else #actions>
       <v-btn :disabled="busy" @click="open = false">{{ t('common.cancel') }}</v-btn>
-      <v-btn type="submit" form="token" color="primary" :loading="busy">
+      <v-btn type="submit" form="token" color="primary" :loading="busy" :disabled="!canSubmit">
         {{ token ? t('common.save') : t('common.create') }}
       </v-btn>
     </template>
@@ -141,6 +168,12 @@ function reset(): void {
 </template>
 
 <style scoped>
+.kinds {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 .summary {
   display: flex;
   align-items: center;

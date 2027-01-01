@@ -1,8 +1,8 @@
+import type { AudioFormat } from '@nexumplus/sdk';
 import { open } from 'node:fs/promises';
 import type { VoiceEntry } from './entry.ts';
 import { findProgram, isProgram, isRegularFile, type System } from './system.ts';
 
-const PLAYER = 'aplay';
 const ESPEAK = 'espeak-ng';
 const ESPEAK_WORDS_PER_MINUTE = 175;
 const MAX_CONFIG_BYTES = 1024 * 1024;
@@ -11,7 +11,7 @@ const MAX_CONFIG_BYTES = 1024 * 1024;
 export class MissingError extends Error {
   override readonly name = 'MissingError';
   /** Which part of the configuration it is about. */
-  readonly part: 'player' | 'program' | 'model' | 'config';
+  readonly part: 'program' | 'model' | 'config';
 
   constructor(part: MissingError['part'], message: string) {
     super(message);
@@ -24,18 +24,12 @@ export interface Settings {
   rate: number;
 }
 
-/** The two programs that speak: the first reads text and writes sound, the second plays it. */
+/** The program that speaks: it reads text and writes sound. */
 export interface Engine {
   program: string;
   args: (settings: Settings) => string[];
-  player: string;
-  playerArgs: string[];
-  /** Raw samples have no volume of their own: they are scaled on the way. */
-  isVolumeApplied: boolean;
-}
-
-export async function findPlayer(system: System): Promise<string> {
-  return (await findProgram(system, PLAYER)) ?? missing('player', PLAYER);
+  /** Of the raw samples it writes. They have no volume of their own: it is applied on the way. Undefined when it writes WAV. */
+  format: AudioFormat | undefined;
 }
 
 export async function findEspeak(system: System): Promise<string> {
@@ -43,12 +37,7 @@ export async function findEspeak(system: System): Promise<string> {
 }
 
 /** Checks everything the voice needs. Throws a `MissingError` that names what is not there. */
-export async function prepareEngine(
-  system: System,
-  { voice, output }: Pick<VoiceEntry, 'voice' | 'output'>,
-): Promise<Engine> {
-  const player = await findPlayer(system);
-  const playerArgs = ['-q', '-D', output];
+export async function prepareEngine(system: System, voice: VoiceEntry['voice']): Promise<Engine> {
   if (voice.engine === 'espeak') {
     return {
       program: await findEspeak(system),
@@ -57,9 +46,7 @@ export async function prepareEngine(
         ...['-s', String(Math.round((ESPEAK_WORDS_PER_MINUTE * rate) / 100))],
         ...['-b', '1', '--stdin', '--stdout'],
       ],
-      player,
-      playerArgs: [...playerArgs, '-t', 'wav', '-'],
-      isVolumeApplied: true,
+      format: undefined,
     };
   }
   const { program, model } = voice;
@@ -69,10 +56,8 @@ export async function prepareEngine(
   return {
     program,
     args: ({ rate }) => ['--model', model, '--output-raw', '--length-scale', (100 / rate).toFixed(3)],
-    player,
     // Always one channel of 16 bits, however many speakers the model has.
-    playerArgs: [...playerArgs, '-t', 'raw', '-f', 'S16_LE', '-c', '1', '-r', String(sampleRate), '-'],
-    isVolumeApplied: false,
+    format: { encoding: 's16le', sampleRate, channels: 1 },
   };
 }
 

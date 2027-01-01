@@ -7,6 +7,7 @@ export function describeVoice(entryId: string, { name, voice }: VoiceEntry): Dev
   return {
     key: entryId,
     name,
+    playsAudio: true,
     info: { model: voice.engine === 'piper' ? 'Piper' : 'eSpeak NG' },
     attributes: [
       {

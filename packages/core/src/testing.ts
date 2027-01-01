@@ -1,5 +1,6 @@
 import type { CapabilityValue, FormValues } from '@nexumplus/sdk';
 import { pino } from 'pino';
+export { FakeAudioSystem, FakeProcess } from './audio/fake-system.ts';
 import { UNRESTRICTED } from './access/restrictions.ts';
 import type { UserRecord } from './storage/storage.ts';
 import type { AcceptedCommand } from './devices/commands.ts';
@@ -13,7 +14,7 @@ import { createServer, type ServerOptions } from './server.ts';
 import type { TopicState } from './state/topic-state.ts';
 import { openSqliteStorage } from './storage/sqlite.ts';
 
-export type TestCoreOptions = Pick<ServerOptions, 'integrationsPath' | 'hardware' | 'scanners' | 'timeouts'>;
+export type TestCoreOptions = Pick<ServerOptions, 'integrationsPath' | 'hardware' | 'audio' | 'scanners' | 'timeouts'>;
 
 /**
  * The real server, with an empty database in memory and the hardware the test gives, for tests of

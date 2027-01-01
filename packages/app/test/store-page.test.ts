@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 const ALL: Permission[] = ['devices.view', 'integrations.manage', 'integrations.install'];
-const PAGES = ['home', 'devices', 'automations', 'integrations', 'system', 'users', 'account'];
+const PAGES = ['home', 'devices', 'automations', 'settings', 'integrations', 'system', 'users', 'account'];
 
 interface Options {
   integrations?: StoreIntegration[];
@@ -103,6 +103,24 @@ describe('the page of integrations', () => {
     expect(menu('Actions for wave')).toBeUndefined();
     expect([...button('Update'), ...button('Install'), ...button('Repair'), ...button('Try again')]).toEqual([]);
     expect(button('Enable')).toHaveLength(1);
+  });
+
+  it('leads to where a bug is reported, when that is known', async () => {
+    const official = 'https://github.com/rubtatex/nexum-plus/issues';
+    const integrations = [
+      fakeIntegration('wave'),
+      fakeIntegration('other', { version: null }),
+      fakeIntegration('virtual', { source: 'official', repository: null, issuesUrl: official }),
+      fakeIntegration('by_hand', { source: 'address', issuesUrl: null }),
+    ];
+    const { root } = await mount({ integrations, permissions: ['devices.view', 'integrations.manage'] });
+    const links = [...root.querySelectorAll('a')].filter((link) => link.textContent.trim() === 'Report a bug');
+    expect(links.map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])).toEqual([
+      ['Report a bug: wave', 'https://github.com/someone/wave/issues'],
+      ['Report a bug: virtual', official],
+      ['Report a bug: other', 'https://github.com/someone/other/issues'],
+    ]);
+    for (const link of links) expect([link.target, link.rel]).toEqual(['_blank', 'noopener noreferrer']);
   });
 
   it('installs what was shown, once confirmed', async () => {
@@ -260,7 +278,7 @@ describe('the page of integrations', () => {
 });
 
 describe('the navigation', () => {
-  it('counts the updates next to integrations', async () => {
+  it('counts the updates next to the settings', async () => {
     const { root, read } = await mount({ view: ShellView, state: { updates: 2 } });
     const entry = [...root.querySelectorAll('nav a, nav button')].filter((found) => found.textContent.includes('2 updates available'));
     expect(entry).toHaveLength(1);

@@ -9,6 +9,9 @@ import { useRuleText } from './rule-text.ts';
 export interface RuleEditor {
   readonly content: unknown;
   readonly locked: boolean;
+  /** The critical controls it moves away from their safe value, as last checked. */
+  readonly critical: readonly string[];
+  readonly problems: AutomationEditor['problems'];
   /** The id of the automation, which cannot name itself. */
   readonly self: string | undefined;
   /** The item whose fields are shown: one at a time. */
@@ -51,6 +54,12 @@ export function provideRuleEditor({ editor, onMove }: RuleEditorOptions): { open
     },
     get locked() {
       return editor.busy;
+    },
+    get critical() {
+      return editor.drives.filter(({ critical, leavesSafe }) => critical && leavesSafe).map(({ device, capability }) => `${device}.${capability}`);
+    },
+    get problems() {
+      return editor.problems;
     },
     get self() {
       return editor.base?.id;

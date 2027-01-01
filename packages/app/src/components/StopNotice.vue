@@ -52,7 +52,7 @@ watch(
           <strong>{{ t('stop.failed') }}</strong> {{ errorText(safety.stopError) }}
         </p>
         <template v-if="safety.active">
-          <strong>{{ safety.pending ? t('stop.inProgress') : t('stop.active') }}</strong>
+          <strong>{{ safety.pending ? t('stop.inProgress') : safety.incomplete ? t('stop.incomplete') : t('stop.active') }}</strong>
           <div class="origin">{{ origin }}</div>
         </template>
       </div>

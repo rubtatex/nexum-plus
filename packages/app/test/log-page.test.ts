@@ -55,7 +55,7 @@ afterEach(() => {
   removeFakes();
 });
 
-const PAGES = ['home', 'devices', 'automations', 'log', 'integrations', 'system', 'users', 'account'];
+const PAGES = ['home', 'devices', 'automations', 'log', 'settings', 'integrations', 'system', 'users', 'account'];
 const page = (lines: LogLine[], next: number | null = null): LogPage => ({ lines, next });
 const SERIES: HistorySeries = { device: 'box', source: 'capability', key: 'power', name: 'Power', kind: 'level', unit: '%', min: 0, max: 100, firstAt: '2026-01-01T00:00:00.000Z', lastAt: '2026-01-01T12:00:00.000Z' };
 const SETTINGS: HistorySettings = {
@@ -89,6 +89,7 @@ async function mount({ view = LogView, props = {}, permissions = ['devices.view'
   vi.spyOn(api.tokens, 'list').mockResolvedValue([]);
   vi.spyOn(api.system, 'info').mockRejectedValue(new ApiError(503, 'x', ''));
   vi.spyOn(api.settings, 'read').mockResolvedValue({ name: 'Home' });
+  vi.spyOn(api.settings, 'networkName').mockResolvedValue({ enabled: false, name: 'nexum', state: 'off', host: null, url: null });
   const points: HistoryPoints = { series: SERIES, stepMs: 60_000, points: [{ at: '2026-01-01T12:00:00.000Z', lowest: 10, highest: 30, mean: 20, last: 25 }] };
   const calls = {
     read: vi.spyOn(api.log, 'read').mockResolvedValue(page(lines, next)),
@@ -282,8 +283,8 @@ describe('who may read the log', () => {
 
   it('is chosen in the role, and never given to a token to manage', () => {
     expect(groupPermissions().find(({ subject }) => subject === 'history')?.permissions).toEqual(['history.view', 'history.manage']);
-    expect(TOKEN_PERMISSIONS).toContain('history.view');
-    expect(TOKEN_PERMISSIONS).not.toContain('history.manage');
+    expect(TOKEN_PERMISSIONS.api).toContain('history.view');
+    expect(TOKEN_PERMISSIONS.api).not.toContain('history.manage');
   });
 });
 

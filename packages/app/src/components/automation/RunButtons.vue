@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { icons } from '../../brand/icons.ts';
 import type { useAutomationRun } from '../../composables/automation-run.ts';
@@ -6,10 +7,12 @@ import { useRuleText } from '../../composables/rule-text.ts';
 import ConfirmDialog from '../ConfirmDialog.vue';
 
 /** Starts or stops an automation, when the server says that it may be. */
-defineProps<{ run: ReturnType<typeof useAutomationRun>; name: string; frozen?: boolean }>();
+const props = defineProps<{ run: ReturnType<typeof useAutomationRun>; name: string; frozen?: boolean }>();
 
 const { t } = useI18n();
 const say = useRuleText();
+/** Its author may have chosen what it says. */
+const label = computed(() => props.run.info?.startLabel ?? t('automations.start'));
 </script>
 
 <template>
@@ -29,16 +32,16 @@ const say = useRuleText();
     :prepend-icon="icons.start"
     :disabled="frozen || run.disabled"
     :loading="run.busy"
-    :aria-label="t('automations.startOf', { name })"
+    :aria-label="run.info?.startLabel ? `${label}, ${name}` : t('automations.startOf', { name })"
     color="primary"
     @click="run.start"
   >
-    {{ t('automations.start') }}
+    {{ label }}
   </v-btn>
   <ConfirmDialog
     :model-value="run.isAsking"
     :title="t('automations.startTitle', { name })"
-    :confirm-label="t('automations.start')"
+    :confirm-label="label"
     :action="run.confirm"
     reversible
     @update:model-value="run.setAsking"

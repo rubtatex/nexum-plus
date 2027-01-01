@@ -8,7 +8,7 @@ import { installAccessControl } from '../src/access/guard.ts';
 import { createKnownHosts } from '../src/access/hosts.ts';
 import { isPermission } from '../src/access/permissions.ts';
 import { hashSecret } from '../src/access/secrets.ts';
-import { browser, HOST, onboard, PASSWORD, signInAs, startTestServer, type TestServer } from './helpers.ts';
+import { API_PERMISSIONS, browser, HOST, onboard, PASSWORD, signInAs, startTestServer, type TestServer } from './helpers.ts';
 
 let server: TestServer;
 beforeEach(async () => {
@@ -18,7 +18,7 @@ beforeEach(async () => {
 describe('onboarding', () => {
   it('creates the first administrator once', async () => {
     const send = browser(server);
-    expect((await send('GET', '/onboarding')).body).toEqual({ needed: true });
+    expect((await send('GET', '/onboarding')).body).toEqual({ needed: true, networkName: { state: 'local_only', host: null } });
 
     const created = await send('POST', '/onboarding', { username: 'Boss', password: PASSWORD });
     expect(created.status).toBe(201);
@@ -26,7 +26,7 @@ describe('onboarding', () => {
     expect(created.body.permissions).toContain('users.manage');
     expect((await browser(server, created.cookie)('GET', '/auth/me')).status).toBe(200);
 
-    expect((await send('GET', '/onboarding')).body).toEqual({ needed: false });
+    expect((await send('GET', '/onboarding')).body).toMatchObject({ needed: false });
     const again = await send('POST', '/onboarding', { username: 'other', password: PASSWORD });
     expect(again).toMatchObject({ status: 409, body: { error: { code: 'already_onboarded' } } });
   });
@@ -114,7 +114,7 @@ describe('requests from other sites', () => {
   it('cannot change anything with the cookie', async () => {
     const { cookie } = await onboard(server);
     const send = browser(server, cookie);
-    const body = { name: 'stolen' };
+    const body = { kind: 'api', name: 'stolen', permissions: ['system.view'] };
     for (const origin of ['http://evil.test', 'null', `http://${HOST}.evil.test`]) {
       expect(await send('POST', '/auth/tokens', body, { origin })).toMatchObject({
         status: 403,
@@ -146,8 +146,8 @@ describe('access tokens', () => {
   it('authenticate without cookie or origin until revoked', async () => {
     const { cookie } = await onboard(server);
     const send = browser(server, cookie);
-    const { body } = await send('POST', '/auth/tokens', { name: 'Phone' });
-    expect(body.accessToken).toMatchObject({ name: 'Phone', lastUsedAt: null });
+    const { body } = await send('POST', '/auth/tokens', { kind: 'api', name: 'Phone', permissions: API_PERMISSIONS });
+    expect(body.accessToken).toMatchObject({ kind: 'api', name: 'Phone', lastUsedAt: null });
 
     const call = async (method: 'GET' | 'PATCH', url: string, token = body.token as string, payload?: object) => {
       const response = await server.app.inject({
@@ -172,7 +172,7 @@ describe('access tokens', () => {
 
   it('are ignored in the address, and a bad one never falls back to the cookie', async () => {
     const { cookie } = await onboard(server);
-    const { body } = await browser(server, cookie)('POST', '/auth/tokens', { name: 'Phone' });
+    const { body } = await browser(server, cookie)('POST', '/auth/tokens', { kind: 'api', name: 'Phone', permissions: ['devices.view'] });
     const url = `/auth/me?token=${body.token}&access_token=${body.token}`;
     expect((await browser(server)('GET', url)).status).toBe(401);
     expect((await browser(server, cookie)('GET', '/auth/me', undefined, { authorization: 'Bearer x' })).status).toBe(401);
@@ -181,7 +181,7 @@ describe('access tokens', () => {
   it('of someone else cannot be revoked', async () => {
     const boss = await onboard(server);
     const viewer = await signInAs(server, 'viewer');
-    const { body } = await browser(server, boss.cookie)('POST', '/auth/tokens', { name: 'Phone' });
+    const { body } = await browser(server, boss.cookie)('POST', '/auth/tokens', { kind: 'api', name: 'Phone', permissions: ['devices.view'] });
     const response = await browser(server, viewer.cookie)('DELETE', `/auth/tokens/${body.accessToken.id}`);
     expect(response.status).toBe(404);
   });
@@ -266,7 +266,7 @@ describe('users', () => {
   it('whose password is reset lose their sessions and tokens', async () => {
     const boss = await onboard(server);
     const viewer = await signInAs(server, 'viewer');
-    await browser(server, viewer.cookie)('POST', '/auth/tokens', { name: 'Phone' });
+    await browser(server, viewer.cookie)('POST', '/auth/tokens', { kind: 'api', name: 'Phone', permissions: ['devices.view'] });
     await browser(server, boss.cookie)('PATCH', `/users/${viewer.id}`, { password: 'a brand new one' });
     expect((await browser(server, viewer.cookie)('GET', '/auth/me')).status).toBe(401);
     expect(server.accounts.listAccessTokens(viewer.id)).toEqual([]);
@@ -304,6 +304,7 @@ describe('every route', () => {
       expect(access === 'public' || access === 'signed-in' || isPermission(access ?? ''), route).toBe(true);
     }
     expect(declared.filter(({ access }) => access === 'public').map(({ route }) => route).sort()).toEqual([
+      'GET /api/v1/audio/shared/:key',
       'GET /api/v1/onboarding',
       'GET /api/v1/openapi.json',
       'GET /api/v1/ws',
@@ -313,14 +314,20 @@ describe('every route', () => {
     // Anyone signed in may use these: the caller's own account, and the name of the installation.
     expect(declared.filter(({ access }) => access === 'signed-in').map(({ route }) => route).sort()).toEqual([
       'DELETE /api/v1/auth/tokens/:id',
+      'DELETE /api/v1/mcp',
+      'GET /api/v1/audio/streams/:id',
       'GET /api/v1/auth/me',
       'GET /api/v1/auth/tokens',
+      'GET /api/v1/mcp',
       'GET /api/v1/settings',
+      'PATCH /api/v1/audio/clients/:id',
       'PATCH /api/v1/auth/tokens/:id',
       'POST /api/v1/auth/logout',
       'POST /api/v1/auth/tokens',
       // Whoever may stop everything may stop one thing: checked inside.
       'POST /api/v1/automations/:id/stop',
+      // Each tool asks for its own permission.
+      'POST /api/v1/mcp',
       'PUT /api/v1/auth/password',
     ]);
   });

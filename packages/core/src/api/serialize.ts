@@ -2,6 +2,8 @@ import type { Accounts, Auth, Role } from '../access/accounts.ts';
 import { ceilingFor, refusalFor } from '../access/command-rights.ts';
 import { isDeviceGiven, type Rights } from '../access/restrictions.ts';
 import { isPermission } from '../access/permissions.ts';
+import type { Audio } from '../audio/audio.ts';
+import type { ClientView } from '../audio/clients.ts';
 import type { Device } from '../devices/device.ts';
 import type { HistoryStatus, LogPage } from '../history/history.ts';
 import type { PointsAnswer, SeriesInfo, SeriesRange } from '../history/model.ts';
@@ -72,10 +74,11 @@ function isPast(time: number | null): boolean {
 export function toAccessToken(token: AccessTokenRecord, owner: UserRecord, accounts: Accounts): api.AccessToken {
   return {
     id: token.id,
+    kind: token.kind,
     name: token.name,
     createdAt: new Date(token.createdAt).toISOString(),
     lastUsedAt: toTime(token.lastUsedAt),
-    permissions: token.permissions?.filter(isPermission) ?? null,
+    permissions: token.permissions.filter(isPermission),
     restrictions: token.restrictions,
     expiresAt: toTime(token.expiresAt),
     expired: isPast(token.expiresAt),
@@ -115,7 +118,24 @@ export function toDevice(device: Device, auth: Auth, cards: IntegrationCards): a
     adjustments: device.adjustments,
     userLimits: device.userLimits,
     keptAtStop: device.keptAtStop,
+    audio: device.descriptor.playsAudio ? { targets: device.audioTargets } : null,
     access: toDeviceAccess(device, auth),
+  };
+}
+
+export function toAudio(audio: Audio): api.AudioState {
+  const { targets, isChosen } = audio.readDefault();
+  return { outputs: audio.list(), default: { targets, chosen: isChosen } };
+}
+
+export function toAudioClient({ id, name, userId, isConnected, lastSeenAt }: ClientView, accounts: Accounts): api.AudioClient {
+  return {
+    id,
+    output: `client:${id}`,
+    name,
+    account: { id: userId, name: accounts.getUser(userId).displayName },
+    connected: isConnected,
+    lastSeenAt: new Date(lastSeenAt).toISOString(),
   };
 }
 

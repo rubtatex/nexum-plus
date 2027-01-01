@@ -1,10 +1,13 @@
 /** Types of the public API, for clients written in TypeScript. Contains no runtime code. */
 import type { Static } from 'typebox';
+import type * as audio from './audio-schemas.ts';
 import type * as automations from './automation-schemas.ts';
+import type * as blueprints from './blueprint-schemas.ts';
 import type * as dashboards from './dashboard-schemas.ts';
 import type * as devices from './device-schemas.ts';
 import type * as history from './history-schemas.ts';
 import type * as integrations from './integration-schemas.ts';
+import type * as mcp from './mcp-schemas.ts';
 import type * as schemas from './schemas.ts';
 import type * as store from './store-schemas.ts';
 import type * as update from './update-schemas.ts';
@@ -34,6 +37,10 @@ export type CreatedAccessToken = Static<typeof schemas.CreatedAccessTokenSchema>
 export type SystemInfo = Static<typeof schemas.SystemInfoSchema>;
 export type Settings = Static<typeof schemas.SettingsSchema>;
 export type UpdateSettingsRequest = Static<typeof schemas.UpdateSettingsBody>;
+export type NetworkName = Static<typeof schemas.NetworkNameSchema>;
+export type UpdateNetworkNameRequest = Static<typeof schemas.UpdateNetworkNameBody>;
+export type McpSettings = Static<typeof mcp.McpSettingsSchema>;
+export type UpdateMcpSettingsRequest = Static<typeof mcp.UpdateMcpSettingsBody>;
 export type Setup = Static<typeof schemas.SetupSchema>;
 export type UpdateSetupRequest = Static<typeof schemas.UpdateSetupBody>;
 
@@ -55,6 +62,13 @@ export type Safety = Static<typeof devices.SafetySchema>;
 
 export type DeviceCard = Static<typeof devices.DeviceCardSchema>;
 
+export type AudioState = Static<typeof audio.AudioSchema>;
+export type AudioOutput = AudioState['outputs'][number];
+export type AudioTest = Static<typeof audio.AudioTestSchema>;
+export type AudioClient = Static<typeof audio.AudioClientSchema>;
+export type AudioTargetsRequest = Static<typeof audio.AudioTargetsBody>;
+export type UpdateAudioClientRequest = Static<typeof audio.UpdateAudioClientBody>;
+
 export type Automation = Static<typeof automations.AutomationSchema>;
 export type AutomationDetails = Static<typeof automations.AutomationDetailsSchema>;
 export type CreateAutomationRequest = Static<typeof automations.CreateAutomationBody>;
@@ -67,7 +81,14 @@ export type GiveBackRequest = Static<typeof automations.GiveBackBody>;
 export type AutomationState = Static<typeof automations.AutomationStateSchema>;
 export type AutomationLog = Static<typeof automations.AutomationLogSchema>;
 export type AutomationRole = Static<typeof automations.AutomationRoleSchema>;
-export type { Action, AutomationContent, Condition, Day, Duration, Point, Range, ScriptUses, Trigger } from '../automations/content.ts';
+export type Blueprint = Static<typeof blueprints.BlueprintSchema>;
+export type BlueprintDetails = Static<typeof blueprints.BlueprintDetailsSchema>;
+export type BlueprintPreview = Static<typeof blueprints.BlueprintPreviewSchema>;
+export type BlueprintPreviewRequest = Static<typeof blueprints.BlueprintPreviewBody>;
+export type BlueprintChanges = Static<typeof blueprints.BlueprintChangesSchema>;
+export type UpdateBlueprintRequest = Static<typeof blueprints.UpdateBlueprintBody>;
+export type BlueprintInput = Blueprint['inputs'][number];
+export type { Action, AutomationContent, Condition, Day, Duration, InputValues, LinkedContent, Point, Range, RunnableContent, ScriptUses, Trigger } from '../automations/content.ts';
 export type { Blocker, Problem } from './errors.ts';
 
 export type DashboardSummary = Static<typeof dashboards.DashboardSummarySchema>;

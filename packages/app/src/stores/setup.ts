@@ -40,7 +40,7 @@ export const useSetupStore = defineStore('setup', () => {
 
   /** Leaves what remains for later, for good. */
   async function skipAll(): Promise<void> {
-    const pending = (['settings', 'integrations'] as const).filter((step) => setup.value?.[step] === 'pending');
+    const pending = (['sound', 'settings', 'integrations'] as const).filter((step) => setup.value?.[step] === 'pending');
     await update(Object.fromEntries(pending.map((step) => [step, 'skipped'])));
   }
 

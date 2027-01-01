@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { CapabilityValue } from '@nexumplus/sdk';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Auth } from '../access/accounts.ts';
-import { refusalFor } from '../access/command-rights.ts';
+import { programRefusalFor } from '../access/command-rights.ts';
 import { ApiError } from '../api/errors.ts';
 import { AUTOMATION_LIMITS as LIMITS } from '../api/limits.ts';
 import type { Commands } from '../devices/commands.ts';
@@ -13,7 +13,7 @@ import { isNumeric, restOf, snap } from '../devices/values.ts';
 import type { DeviceRegistry } from '../devices/registry.ts';
 import { checkAction, sourcesOf, toPattern, type CheckContext, type Uses } from './check.ts';
 import { dependsOnTime, evaluate } from './conditions.ts';
-import { isRange, isScript, parseDuration, parseTarget, type Action, type AutomationContent, type Condition } from './content.ts';
+import { isRange, isScript, parseDuration, parseTarget, type Action, type Condition, type RunnableContent } from './content.ts';
 import type { LiveValues } from './live-values.ts';
 import { ScriptProcess } from './script-process.ts';
 import type { Shown, Timeline } from './timeline.ts';
@@ -30,7 +30,9 @@ export interface Holder {
 
 export interface RunOptions {
   automation: string;
-  content: AutomationContent;
+  content: RunnableContent;
+  /** Where an action of it is for whoever wrote the automation: not the same once blueprints have given theirs. */
+  placeOf: (path: string) => string;
   /** The line of the text where the script starts. */
   scriptLine: number;
   uses: Uses;
@@ -216,7 +218,7 @@ export class Run {
       for (const target of this.#driven.keys()) {
         const { device: id, key } = parseTarget(target)!;
         const capability = this.#options.devices.find(id)?.findCapability(key);
-        const refusal = capability && refusalFor({ auth, device: { id }, capability });
+        const refusal = capability && programRefusalFor({ auth, device: { id }, capability });
         if (refusal) throw new ApiError(403, refusal, `Its owner may no longer drive "${target}"`);
       }
     } catch (error) {
@@ -243,7 +245,7 @@ export class Run {
       } catch (error) {
         if (error instanceof ApiError && error.path === undefined) {
           const { statusCode, code, message, refusal } = error;
-          throw new ApiError(statusCode, code, message, { path: step.path, ...(refusal && { refusal }) });
+          throw new ApiError(statusCode, code, message, { path: this.#options.placeOf(step.path), ...(refusal && { refusal }) });
         }
         throw error;
       }
@@ -271,7 +273,8 @@ export class Run {
   };
 
   #describe(step: Step): Shown {
-    const { path, pass, passes } = step;
+    const { pass, passes } = step;
+    const path = this.#options.placeOf(step.path);
     if (step.type === 'decision') return { kind: 'decision', path, pass, passes };
     const { action, drawn } = step;
     const durationMs = durationOf(action, drawn);

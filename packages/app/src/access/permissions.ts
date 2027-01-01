@@ -1,4 +1,4 @@
-import type { Permission } from '@nexumplus/core/api-types';
+import type { AccessToken, Permission } from '@nexumplus/core/api-types';
 
 export type Subject = 'devices' | 'safety' | 'integrations' | 'automation' | 'history' | 'system' | 'users';
 
@@ -27,7 +27,15 @@ const PERMISSIONS = Object.keys(SUBJECTS) as Permission[];
 /** What an access token can never be given, whatever its owner holds. */
 const SESSION_PERMISSIONS: readonly Permission[] = ['users.manage', 'integrations.install', 'system.update', 'history.manage'];
 
-export const TOKEN_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((permission) => !SESSION_PERMISSIONS.includes(permission));
+export type TokenKind = AccessToken['kind'];
+
+export const TOKEN_KINDS: readonly TokenKind[] = ['api', 'mcp'];
+
+/** What each kind of token can hold. For `mcp`, what the MCP tools use. */
+export const TOKEN_PERMISSIONS: Readonly<Record<TokenKind, readonly Permission[]>> = {
+  api: PERMISSIONS.filter((permission) => !SESSION_PERMISSIONS.includes(permission)),
+  mcp: ['devices.view', 'devices.control', 'safety.stop', 'automations.start', 'history.view'],
+};
 
 export interface PermissionGroup {
   subject: Subject;

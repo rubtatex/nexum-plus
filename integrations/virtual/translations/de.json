@@ -31,6 +31,7 @@
   "Reachable": "Erreichbar",
   "Acknowledges commands": "Bestätigt Befehle",
   "Turn a knob on the box": "Einen Knopf an der Box drehen",
+  "Change the battery": "Batterie wechseln",
 
   "Refuses commands": "Lehnt Befehle ab",
   "The virtual box refuses every command": "Die virtuelle Box lehnt jeden Befehl ab",
@@ -40,5 +41,12 @@
   "Box": "Box",
   "Nothing here is real": "Nichts hier ist echt",
   "Unreachable": "Nicht erreichbar",
-  "Not allowed": "Nicht erlaubt"
+  "Not allowed": "Nicht erlaubt",
+
+  "Speaker": "Lautsprecher",
+  "Silent": "Still",
+  "Playing": "Spielt",
+  "Sounds heard": "Gehörte Töne",
+  "Length of the last sound": "Dauer des letzten Tons",
+  "Virtual speaker": "Virtueller Lautsprecher"
 }

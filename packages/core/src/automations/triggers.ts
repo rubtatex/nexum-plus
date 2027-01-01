@@ -1,6 +1,6 @@
 import type { Scalar } from '../state/topic-state.ts';
 import { dayOf, sourceOf, suits } from './conditions.ts';
-import { parseTime, type Trigger } from './content.ts';
+import { parseTime, startsByItself, type Trigger } from './content.ts';
 import type { LiveValues } from './live-values.ts';
 
 /** Devices that come back one after the other once the server has started are no event. */
@@ -31,7 +31,7 @@ export class Triggers {
   /** `watched`: devices whose values must be fresh when one fires. Starts from the present: nothing is caught up. */
   arm(automation: string, triggers: readonly Trigger[], watched: ReadonlySet<string>): void {
     this.disarm(automation);
-    if (triggers.length === 0) return;
+    if (!startsByItself({ triggers: [...triggers] })) return;
     const before = new Map<string, Scalar>();
     const disarm = this.#live.watch(watched, (device, changes, isNew) => {
       if (isNew) for (const key of [...before.keys()]) if (key.startsWith(`${device} `)) before.delete(key);
@@ -101,7 +101,7 @@ function hasFired(
   changes: Readonly<Record<string, Scalar>>,
   isSettling: boolean,
 ): boolean {
-  if ('time' in trigger || 'automation' in trigger) return false;
+  if ('time' in trigger || 'automation' in trigger || 'button' in trigger) return false;
   if ('device' in trigger) {
     if (trigger.device !== device || changes.available === undefined) return false;
     const was = before.get(`${device} available`);

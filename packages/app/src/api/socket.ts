@@ -9,7 +9,9 @@ const RETRY_MAX_MS = 15_000;
 const PROBE_INTERVAL_MS = 20_000;
 
 /** What can be asked besides topics. The result comes when the work is done. */
-export type SocketRequest = Extract<ClientMessage, { type: 'command' | 'pattern' | 'end_pattern' | 'stop' | 'release' }>;
+export type SocketRequest = Extract<ClientMessage, { type: 'command' | 'pattern' | 'end_pattern' | 'stop' | 'release' | 'audio_on' | 'audio_off' | 'audio_report' }>;
+/** What the server asks of a page on which sound is on. */
+export type AudioMessage = Extract<ServerMessage, { type: 'audio_play' | 'audio_stop' | 'audio_client' | 'audio_off' }>;
 export type SocketAnswer = Extract<ServerMessage, { type: 'result'; ok: true }>;
 
 interface Pending {
@@ -27,6 +29,7 @@ export interface LiveSocketOptions {
   onIdentity: (identity: Identity) => void;
   /** Which version answers: said once by each connection. */
   onServer: (version: string) => void;
+  onAudio: (message: AudioMessage) => void;
   /** The server refused or ended the session. The socket stays closed until `connect` is called. */
   onUnauthenticated: () => void;
   createSocket?: () => WebSocket;
@@ -144,6 +147,12 @@ export class LiveSocket {
         break;
       case 'server':
         this.#options.onServer(message.version);
+        break;
+      case 'audio_play':
+      case 'audio_stop':
+      case 'audio_client':
+      case 'audio_off':
+        this.#options.onAudio(message);
         break;
       case 'result':
         this.#settle(message);

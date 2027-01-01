@@ -6,21 +6,22 @@ import { useDisplay } from 'vuetify';
 import { icons } from '../brand/icons.ts';
 import BrandWordmark from '../brand/BrandWordmark.vue';
 import AccountMenu from '../components/AccountMenu.vue';
+import SoundNotice from '../components/audio/SoundNotice.vue';
 import CountMark from '../components/CountMark.vue';
-import GeneralStopButton from '../components/GeneralStopButton.vue';
+import PageStop from '../components/PageStop.vue';
 import StopNotice from '../components/StopNotice.vue';
 import OutcomeNotice from '../components/system/OutcomeNotice.vue';
 import { useAction } from '../composables/action.ts';
 import { useDashboardName } from '../composables/dashboard-name.ts';
 import { useRoleName } from '../composables/role-name.ts';
+import { useSettingsPages } from '../composables/settings-pages.ts';
 import { canOpen, type ViewAccess } from '../router/index.ts';
 import { useAutomationsStore } from '../stores/automations.ts';
-import { useCatalogStore } from '../stores/catalog.ts';
+import { useBlueprintsStore } from '../stores/blueprints.ts';
 import { useDashboardsStore } from '../stores/dashboards.ts';
 import { useDevicesStore } from '../stores/devices.ts';
 import { useLiveStore } from '../stores/live.ts';
 import { useSessionStore } from '../stores/session.ts';
-import { useUpdateStore } from '../stores/update.ts';
 
 const { t } = useI18n();
 const { mobile } = useDisplay();
@@ -29,14 +30,14 @@ const session = useSessionStore();
 const live = useLiveStore();
 const devices = useDevicesStore();
 const automations = useAutomationsStore();
+const blueprints = useBlueprintsStore();
 const dashboards = useDashboardsStore();
-const catalog = useCatalogStore();
-const update = useUpdateStore();
+const settings = useSettingsPages();
 const roleName = useRoleName();
 const { error, run } = useAction();
 
 interface Entry {
-  name: 'home' | 'devices' | 'automations' | 'log' | 'integrations' | 'system' | 'users';
+  name: 'home' | 'devices' | 'automations' | 'log';
   icon: string;
   access: ViewAccess;
 }
@@ -47,24 +48,14 @@ const ENTRIES: readonly Entry[] = [
   { name: 'devices', icon: icons.devices, access: 'devices.view' },
   { name: 'automations', icon: icons.automations, access: 'devices.view' },
   { name: 'log', icon: icons.log, access: 'history.view' },
-  { name: 'integrations', icon: icons.integrations, access: 'integrations.manage' },
-  { name: 'system', icon: icons.system, access: 'system.view' },
-  { name: 'users', icon: icons.users, access: 'users.manage' },
 ];
-const countOf = (name: Entry['name']): number => {
-  if (name === 'integrations') return catalog.updates;
-  return name === 'system' ? update.count : 0;
-};
-const entries = computed(() =>
-  ENTRIES.filter(({ access }) => canOpen(access)).map((entry) => ({
-    ...entry,
-    count: countOf(entry.name),
-  })),
-);
+const entries = computed(() => ENTRIES.filter(({ access }) => canOpen(access)));
 const PHONE_ENTRIES = 3;
 const phoneEntries = computed(() => entries.value.slice(0, PHONE_ENTRIES));
-const moreEntries = computed(() => entries.value.slice(PHONE_ENTRIES));
-const moreCount = computed(() => moreEntries.value.reduce((sum, { count }) => sum + count, 0));
+const moreEntries = computed(() => [
+  ...entries.value.slice(PHONE_ENTRIES).map(({ name, icon }) => ({ name, icon, count: 0 })),
+  ...(settings.pages.value.length > 0 ? [{ name: 'settings', icon: icons.settingsPage, count: settings.count.value }] : []),
+]);
 
 const isCurrent = (name: string) => route.name === name || route.meta.section === name;
 const onAccountPage = computed(() => isCurrent('account'));
@@ -78,6 +69,7 @@ const title = computed(() => {
   if (route.name === 'automation' || route.name === 'automation-edit') {
     return automations.infoOf(String(route.params.id))?.name ?? t('nav.automation');
   }
+  if (route.name === 'blueprint' || route.name === 'blueprint-edit') return blueprints.infoOf(String(route.params.id))?.name ?? t('nav.blueprint');
   return route.name ? t(`nav.${String(route.name)}`) : '';
 });
 
@@ -95,23 +87,31 @@ const signOut = () => void run(session.signOut);
   <v-app-bar v-if="mobile" flat height="64" color="surface">
     <div class="phone-bar">
       <BrandWordmark :size="22" />
-      <GeneralStopButton />
+      <PageStop />
     </div>
   </v-app-bar>
 
   <v-navigation-drawer v-else permanent width="220" color="surface" border="0">
     <div class="sidebar">
-      <BrandWordmark :size="27" class="px-3" />
+      <BrandWordmark :size="27" class="sidebar__brand" />
       <nav :aria-label="t('nav.main')">
         <router-link
-          v-for="{ name, icon, count } in entries"
+          v-for="{ name, icon } in entries"
           :key="name"
           :to="{ name }"
           class="entry"
           :class="{ 'entry--current': isCurrent(name) }"
         >
           <v-icon :icon="icon" size="16" />{{ t(`nav.${name}`) }}
-          <CountMark :count="count" :label="t('store.updates', count)" class="ms-auto" />
+        </router-link>
+        <router-link
+          v-if="settings.pages.value.length > 0"
+          :to="{ name: 'settings' }"
+          class="entry entry--last"
+          :class="{ 'entry--current': isCurrent('settings') }"
+        >
+          <v-icon :icon="icons.settingsPage" size="16" />{{ t('nav.settings') }}
+          <CountMark :count="settings.count.value" :label="t('store.updates', settings.count.value)" class="ms-auto" />
         </router-link>
       </nav>
       <AccountMenu v-slot="{ props }" @sign-out="signOut">
@@ -141,7 +141,7 @@ const signOut = () => void run(session.signOut);
         <!-- For the page to put its options next to its name. -->
         <div id="page-options" class="header__options" />
       </div>
-      <GeneralStopButton v-if="!mobile" />
+      <PageStop v-if="!mobile" />
     </header>
     <div class="content">
       <v-alert v-if="error" type="error" class="mb-4" :text="error" />
@@ -155,25 +155,25 @@ const signOut = () => void run(session.signOut);
   <v-bottom-navigation v-if="mobile" tag="div" height="66" bg-color="surface" elevation="0">
     <nav class="tabs" :aria-label="t('nav.main')">
       <router-link
-        v-for="{ name, icon, count } in phoneEntries"
+        v-for="{ name, icon } in phoneEntries"
         :key="name"
         :to="{ name }"
         class="tab"
         :class="{ 'tab--current': isCurrent(name) }"
       >
         <v-icon :icon="icon" size="18" />{{ t(`nav.${name}`) }}
-        <CountMark :count="count" :label="t('store.updates', count)" class="tab__count" />
       </router-link>
       <AccountMenu v-slot="{ props }" :entries="moreEntries" @sign-out="signOut">
         <button v-bind="props" type="button" class="tab" :class="{ 'tab--current': isUnderMore }">
           <v-icon :icon="icons.more" size="18" />{{ t('nav.more') }}
-          <CountMark :count="moreCount" :label="t('store.updates', moreCount)" class="tab__count" />
+          <CountMark :count="settings.count.value" :label="t('store.updates', settings.count.value)" class="tab__count" />
         </button>
       </AccountMenu>
     </nav>
   </v-bottom-navigation>
 
   <v-snackbar :model-value="live.isOffline" :timeout="-1" location="bottom">{{ t('connection.lost') }}</v-snackbar>
+  <SoundNotice />
 </template>
 
 <style scoped>
@@ -189,13 +189,19 @@ const signOut = () => void run(session.signOut);
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: 8px;
   height: 100%;
   padding: 26px 14px 18px;
 }
 
+.sidebar__brand {
+  margin-bottom: 18px;
+  padding-inline: 12px;
+}
+
 .sidebar nav {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: 4px;
 }
@@ -216,6 +222,11 @@ const signOut = () => void run(session.signOut);
   font-weight: 500;
 }
 
+/* Apart from the others, above the account. */
+.entry--last {
+  margin-top: auto;
+}
+
 .entry:hover {
   background: rgb(var(--v-theme-raised));
 }
@@ -231,7 +242,6 @@ const signOut = () => void run(session.signOut);
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: auto;
   padding: 10px 12px;
   border: 0;
   border-radius: 10px;

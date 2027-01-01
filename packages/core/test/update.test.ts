@@ -168,15 +168,19 @@ describe('looking for a later version', () => {
     ] as const) {
       machine.github.publish(release);
       const running = await machine.boot({ timers: { firstMs: 0, tickMs: 5, dailyMs: 0, retryMs: 0 } });
-      await vi.waitFor(async () => {
-        const { checks, available } = await running.read();
-        expect(checks.checkedAt).not.toBeNull();
-        if (expected) expect(available).toMatchObject(expected);
-        else expect(available).toBeNull();
-      });
+      // A slow machine takes more than the second `waitFor` gives by default, and still shows the answer of the release before.
+      await vi.waitFor(
+        async () => {
+          const { checks, available } = await running.read();
+          expect(checks.checkedAt).not.toBeNull();
+          if (expected) expect(available).toMatchObject(expected);
+          else expect(available).toBeNull();
+        },
+        { timeout: 10_000 },
+      );
       await running.stop();
     }
-  });
+  }, 60_000);
 
   it('is all that a server installed by hand can do', async () => {
     const github = await startGitHub();
@@ -285,7 +289,7 @@ describe('who may', () => {
       const other = browser(server, (await signInAs(server, role)).cookie);
       for (const call of calls) expect(await other(...(call as unknown as Parameters<typeof other>)), `${call[0]} ${call[1]}`).toMatchObject(error(403, 'forbidden'));
     }
-    const { token: secret } = (await send('POST', '/auth/tokens', { name: 'script', permissions: ['system.view', 'system.manage'] })).body;
+    const { token: secret } = (await send('POST', '/auth/tokens', { kind: 'api', name: 'script', permissions: ['system.view', 'system.manage'] })).body;
     const token = withToken(server, secret);
     expect((await token('GET', '/system/update')).status).toBe(200);
     for (const call of calls) expect(await token(...(call as unknown as Parameters<typeof token>)), `${call[0]} ${call[1]}`).toMatchObject(error(403, 'token_not_allowed'));

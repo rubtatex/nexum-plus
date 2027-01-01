@@ -1,9 +1,9 @@
-import type { AutomationDetails, Problem } from '@nexumplus/core/api-types';
+import type { AutomationCheck, AutomationDetails, Problem } from '@nexumplus/core/api-types';
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { ApiError } from '../api/client.ts';
 import { useAutomationsStore } from '../stores/automations.ts';
 import { useSessionStore } from '../stores/session.ts';
-import { isFields } from './content.ts';
+import { isFields, isLinked } from './content.ts';
 import { hasErrors } from './problems.ts';
 
 /** Without a key pressed for that long, what was written is worth checking. */
@@ -47,6 +47,9 @@ export function useAutomationEditor(start: EditorStart) {
   const ahead = ref<EditorMode | undefined>(isBlank ? mode.value : undefined);
   /** Of whoever is here: the server says of the automation itself what its owner may do. */
   const problems = shallowRef<readonly Problem[]>([]);
+
+  /** Everything it may write to, as last checked. */
+  const drives = shallowRef<AutomationCheck['drives']>([]);
 
   const theirs = shallowRef<AutomationDetails>();
   const error = shallowRef<ApiError>();
@@ -100,6 +103,7 @@ export function useAutomationEditor(start: EditorStart) {
     const result = await api.automations.check(body);
     if (asked !== version) return;
     problems.value = result.problems;
+    drives.value = result.drives;
     isUnchecked.value = false;
     if (ahead.value === 'visual') {
       // Without a text, it cannot be written yet: the data stays ahead.
@@ -260,6 +264,7 @@ export function useAutomationEditor(start: EditorStart) {
     mode,
     ahead,
     problems,
+    drives,
     pointed,
     theirs,
     error,
@@ -281,4 +286,4 @@ export function useAutomationEditor(start: EditorStart) {
 }
 
 /** Whether the visual editor has something to draw: a script has its text only. */
-export const isVisual = (content: unknown): boolean => isFields(content) && Array.isArray(content.actions);
+export const isVisual = (content: unknown): boolean => isFields(content) && (Array.isArray(content.actions) || isLinked(content));

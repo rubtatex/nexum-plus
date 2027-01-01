@@ -328,6 +328,71 @@ ${rebuildCeilings('token', 'access_tokens')}
       INSERT OR IGNORE INTO role_permissions (role_id, permission) VALUES ('admin', 'system.update');
     `,
   },
+  {
+    version: 12,
+    name: 'audio outputs',
+    // Voices kept the output of the server they spoke on: it becomes the choice of their device. Those that used the default
+    // one follow the default of the server, which is the same at first.
+    sql: `
+      CREATE TABLE audio_clients (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        last_seen_at INTEGER NOT NULL
+      ) STRICT, WITHOUT ROWID;
+
+      -- targets is a JSON array. Without a row, a device is heard where the server is by default.
+      CREATE TABLE device_audio (
+        device_id TEXT PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
+        targets TEXT NOT NULL
+      ) STRICT, WITHOUT ROWID;
+
+      INSERT INTO device_audio (device_id, targets)
+        SELECT devices.id, json_array('server:' || json_extract(entries.data, '$.output'))
+        FROM devices JOIN entries ON entries.id = devices.entry_id
+        WHERE entries.integration_id = 'voices'
+          AND json_type(entries.data, '$.output') = 'text'
+          AND json_extract(entries.data, '$.output') <> 'default';
+      UPDATE entries SET data = json_remove(data, '$.output') WHERE integration_id = 'voices';
+    `,
+  },
+  {
+    version: 13,
+    name: 'kinds of access tokens',
+    // The MCP endpoint used to take any token: those made for it have to be made again. NULL permissions, all those of the
+    // owner, become the list of what the owner holds now, without what only a session may do.
+    sql: `
+      ALTER TABLE access_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'api' CHECK (kind IN ('api', 'mcp'));
+      UPDATE access_tokens SET permissions = (
+        SELECT json_group_array(held.permission)
+        FROM users JOIN role_permissions AS held ON held.role_id = users.role_id
+        WHERE users.id = access_tokens.user_id
+          AND held.permission NOT IN ('users.manage', 'integrations.install', 'system.update', 'history.manage')
+      ) WHERE permissions IS NULL;
+    `,
+  },
+  {
+    version: 14,
+    name: 'blueprints',
+    // An automation made from one names it in its content: the server answers for that link, as for the devices named there.
+    sql: `
+      CREATE TABLE blueprints (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('automation', 'actions')),
+        name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        source TEXT,
+        hash TEXT NOT NULL,
+        saved_by_user_id TEXT NOT NULL,
+        saved_by_user_name TEXT NOT NULL,
+        saved_by_token_id TEXT,
+        saved_by_token_name TEXT,
+        saved_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 /** Of the database this version writes, and the latest it can read. */

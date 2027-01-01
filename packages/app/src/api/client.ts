@@ -8,6 +8,15 @@ import type {
   AutomationDetails,
   AutomationRole,
   AutomationState,
+  Blueprint,
+  BlueprintChanges,
+  BlueprintDetails,
+  BlueprintPreview,
+  BlueprintPreviewRequest,
+  AudioClient,
+  AudioState,
+  AudioTargetsRequest,
+  AudioTest,
   Blocker,
   ChangePasswordRequest,
   ConfirmPreviewRequest,
@@ -42,6 +51,8 @@ import type {
   LogLine,
   LogPage,
   ManagedUser,
+  McpSettings,
+  NetworkName,
   OnboardingRequest,
   OnboardingStatus,
   OpeningDashboard,
@@ -62,11 +73,15 @@ import type {
   SubmitFlowRequest,
   SystemInfo,
   UpdateAccessTokenRequest,
+  UpdateAudioClientRequest,
   UpdateAutomationRequest,
+  UpdateBlueprintRequest,
   UpdateCheckSettingsRequest,
   UpdateDashboardRequest,
   UpdateDeviceRequest,
   UpdateHistorySettingsRequest,
+  UpdateMcpSettingsRequest,
+  UpdateNetworkNameRequest,
   UpdatePreview,
   UpdatePreviewRequest,
   UpdateRoleRequest,
@@ -243,6 +258,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
     settings: {
       read: () => request<Settings>('GET', '/settings'),
       update: (body: UpdateSettingsRequest) => request<Settings>('PATCH', '/settings', body),
+      networkName: () => request<NetworkName>('GET', '/settings/network-name'),
+      updateNetworkName: (body: UpdateNetworkNameRequest) => request<NetworkName>('PATCH', '/settings/network-name', body),
+    },
+    mcp: {
+      settings: () => request<McpSettings>('GET', '/mcp/settings'),
+      updateSettings: (body: UpdateMcpSettingsRequest) => request<McpSettings>('PATCH', '/mcp/settings', body),
     },
     setup: {
       read: () => request<Setup>('GET', '/setup'),
@@ -260,6 +281,17 @@ export function createApiClient(options: ApiClientOptions = {}) {
         request<Device>('PUT', `/devices/${id(deviceId)}/adjustments/${id(capability)}`, body),
       setStop: (deviceId: string, capability: string, body: StopSettingRequest) =>
         request<Device>('PUT', `/devices/${id(deviceId)}/general-stop/${id(capability)}`, body),
+      setAudio: (deviceId: string, body: AudioTargetsRequest) => request<Device>('PUT', `/devices/${id(deviceId)}/audio`, body),
+    },
+    audio: {
+      /** Makes the server look again at the outputs of its machine. */
+      read: () => request<AudioState>('GET', '/audio'),
+      setDefault: (body: AudioTargetsRequest) => request<AudioState>('PUT', '/audio/default', body),
+      test: (body: AudioTargetsRequest) => request<AudioTest>('POST', '/audio/test', body),
+      clients: () => request<AudioClient[]>('GET', '/audio/clients'),
+      renameClient: (clientId: string, body: UpdateAudioClientRequest) =>
+        request<AudioClient>('PATCH', `/audio/clients/${id(clientId)}`, body),
+      forgetClient: (clientId: string) => request<void>('DELETE', `/audio/clients/${id(clientId)}`),
     },
     dashboards: {
       read: (dashboardId: string) => request<Dashboard>('GET', `/dashboards/${id(dashboardId)}`),
@@ -289,6 +321,20 @@ export function createApiClient(options: ApiClientOptions = {}) {
       stop: (automation: string) => request<AutomationState>('POST', `/automations/${id(automation)}/stop`),
       giveBack: (automation: string, body: GiveBackRequest) =>
         request<AutomationState>('POST', `/automations/${id(automation)}/give-back`, body),
+      detach: (automation: string, revision: string) => request<AutomationDetails>('POST', `/automations/${id(automation)}/detach`, { revision }),
+    },
+    blueprints: {
+      list: () => request<Blueprint[]>('GET', '/blueprints'),
+      read: (blueprint: string) => request<BlueprintDetails>('GET', `/blueprints/${id(blueprint)}`),
+      preview: (body: BlueprintPreviewRequest) => request<BlueprintPreview>('POST', '/blueprint-previews', body),
+      create: (text: string) => request<BlueprintDetails>('POST', '/blueprints', { text }),
+      /** `hash`: of the text that was shown. */
+      import: (address: string, hash: string) => request<BlueprintDetails>('POST', '/blueprint-imports', { address, hash }),
+      /** With another text or, without one, with what is now at its address. */
+      compare: (blueprint: string, text?: string) =>
+        request<BlueprintChanges>('POST', `/blueprints/${id(blueprint)}/compare`, text === undefined ? {} : { text }),
+      update: (blueprint: string, body: UpdateBlueprintRequest) => request<BlueprintDetails>('PUT', `/blueprints/${id(blueprint)}`, body),
+      delete: (blueprint: string, detach = false) => request<void>('DELETE', `/blueprints/${id(blueprint)}${detach ? '?automations=detach' : ''}`),
     },
     /** For when the WebSocket is not there. */
     safety: {

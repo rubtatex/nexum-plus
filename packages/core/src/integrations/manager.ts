@@ -12,6 +12,7 @@ import {
 } from '@nexumplus/sdk';
 import type { FastifyBaseLogger } from 'fastify';
 import { ApiError } from '../api/errors.ts';
+import type { Audio, AudioScope } from '../audio/audio.ts';
 import type { Device } from '../devices/device.ts';
 import type { DeviceRegistry } from '../devices/registry.ts';
 import type { EntryRecord, Storage } from '../storage/storage.ts';
@@ -73,6 +74,7 @@ interface Session {
   isLive: boolean;
   teardown: Teardown | undefined;
   readonly transports: TransportScope;
+  readonly audio: AudioScope;
 }
 
 export interface ManagerOptions {
@@ -81,6 +83,7 @@ export interface ManagerOptions {
   storage: Storage;
   devices: DeviceRegistry;
   transports: TransportHub;
+  audio: Audio;
   log: FastifyBaseLogger;
   setupTimeoutMs?: number | undefined;
 }
@@ -91,6 +94,7 @@ export class IntegrationManager {
   readonly #storage: Storage;
   readonly #devices: DeviceRegistry;
   readonly #transports: TransportHub;
+  readonly #audio: Audio;
   readonly #log: FastifyBaseLogger;
   readonly #setupTimeoutMs: number;
   readonly #slots = new Map<string, Slot>();
@@ -101,11 +105,12 @@ export class IntegrationManager {
   readonly #codeListeners = new Set<(id: string) => void>();
   #isShuttingDown = false;
 
-  constructor({ installed, storage, devices, transports, log, setupTimeoutMs }: ManagerOptions) {
+  constructor({ installed, storage, devices, transports, audio, log, setupTimeoutMs }: ManagerOptions) {
     this.#installed = installed;
     this.#storage = storage;
     this.#devices = devices;
     this.#transports = transports;
+    this.#audio = audio;
     this.#log = log;
     this.#setupTimeoutMs = setupTimeoutMs ?? SETUP_TIMEOUT_MS;
     const enabled = new Set(storage.integrations.listEnabled());
@@ -417,6 +422,7 @@ export class IntegrationManager {
       isLive: true,
       teardown: undefined,
       transports: this.#transports.createScope(record.title, manifest, controller.signal),
+      audio: this.#audio.createScope(record),
     };
     entry.session = session;
     entry.status = 'setting_up';
@@ -458,6 +464,8 @@ export class IntegrationManager {
     if (!areDevicesSafe) {
       await Promise.all([...session.devices].map((device) => device.retire()));
     }
+    // While what plays them still works.
+    await session.audio.close();
     session.controller.abort();
     try {
       let timer: NodeJS.Timeout | undefined;
@@ -498,6 +506,7 @@ export class IntegrationManager {
       get bluetooth() {
         return session.transports.bluetooth;
       },
+      audio: session.audio.audio,
       addDevice: (descriptor, driver) => {
         if (!session.isLive) throw new Error('This entry is no longer active');
         const device = this.#devices.declare(record, descriptor, driver);

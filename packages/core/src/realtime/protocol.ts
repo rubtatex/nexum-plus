@@ -1,4 +1,5 @@
 import { Value } from 'typebox/value';
+import { CLIENT_ID, CLIENT_NAME_LENGTH } from '../audio/clients.ts';
 import { PatternSchema } from '../api/device-schemas.ts';
 import type { CommandResult, Identity, Pattern, PatternResult, Safety } from '../api/types.ts';
 import type { RefusalDetail } from '../api/errors.ts';
@@ -17,12 +18,20 @@ export type ClientMessage =
   | { id?: MessageId; type: 'end_pattern'; device: string; capability: string }
   /** The general stop, and its release. */
   | { id?: MessageId; type: 'stop' | 'release' }
+  /**
+   * This browser or app plays the sounds meant for `client`, an id it chose at random and keeps. `name` counts the first time only. `ready`:
+   * it can play without another click. Sent again when that changes. The result says what the server calls it.
+   */
+  | { id?: MessageId; type: 'audio_on'; client: string; name: string; ready: boolean }
+  | { id?: MessageId; type: 'audio_off' }
+  /** What became of a stream of `audio_play`. `reason` with `failed`: `blocked` when the browser waits for a click. */
+  | { id?: MessageId; type: 'audio_report'; stream: string; state: 'started' | 'ended' | 'failed'; reason?: 'blocked' | 'failed' }
   | { id?: MessageId; type: 'ping' };
 
 export type ServerMessage =
   /**
    * `command` answers a command and `pattern` a pattern; `safety` answers a stop, once every device had its
-   * time, or a release.
+   * time, or a release; `audio` answers `audio_on`.
    */
   | {
       id?: MessageId;
@@ -31,6 +40,7 @@ export type ServerMessage =
       command?: CommandResult;
       pattern?: PatternResult;
       safety?: Safety;
+      audio?: { client: string; name: string };
     }
   | { id?: MessageId; type: 'result'; ok: false; error: { code: string; message: string; refusal?: RefusalDetail } }
   | { type: 'snapshot'; topic: string; state: TopicState }
@@ -42,6 +52,14 @@ export type ServerMessage =
    * has the permission it needs.
    */
   | { type: 'closed'; topic: string }
+  /** Read this WAV and play it: from then on, tell what becomes of it with `audio_report`. */
+  | { type: 'audio_play'; stream: string; url: string }
+  /** Make it silent at once. Nothing is to be reported. */
+  | { type: 'audio_stop'; stream: string }
+  /** Someone renamed it. */
+  | { type: 'audio_client'; client: string; name: string }
+  /** It was forgotten: sound is off here until someone turns it on again. */
+  | { type: 'audio_off' }
   /**
    * The first message to a client that is known, right after the answer to `auth` if it sent one. A page made for another version
    * than the one it hears of when it reconnects should load itself again.
@@ -64,7 +82,7 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
   }
   if (typeof value !== 'object' || value === null) return undefined;
   const message = value as Record<string, unknown>;
-  const { id, type, topic, token, device, capability, value: wanted, durationMs, pattern } = message;
+  const { id, type, topic, token, device, capability, value: wanted, durationMs, pattern, client, name, ready, stream, state, reason } = message;
   if (id !== undefined && typeof id !== 'string' && typeof id !== 'number') return undefined;
   const base = id === undefined ? {} : { id };
 
@@ -92,6 +110,14 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
     case 'end_pattern':
       if (typeof device !== 'string' || typeof capability !== 'string') return undefined;
       return { ...base, type, device, capability };
+    case 'audio_on':
+      if (typeof client !== 'string' || !CLIENT_ID.test(client)) return undefined;
+      if (typeof name !== 'string' || name.trim() === '' || name.length > CLIENT_NAME_LENGTH || typeof ready !== 'boolean') return undefined;
+      return { ...base, type, client, name, ready };
+    case 'audio_report':
+      if (typeof stream !== 'string' || (state !== 'started' && state !== 'ended' && state !== 'failed')) return undefined;
+      return { ...base, type, stream, state, ...(reason === 'blocked' && { reason }) };
+    case 'audio_off':
     case 'stop':
     case 'release':
     case 'ping':

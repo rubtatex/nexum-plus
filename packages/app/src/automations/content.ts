@@ -118,6 +118,7 @@ export const ACTION_KINDS = [
   'start_automation',
   'stop_automation',
   'finish',
+  'blueprint',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -132,7 +133,7 @@ export function conditionKindOf(condition: Json): ConditionKind | undefined {
   return CONDITION_KINDS.find((kind) => kind in condition);
 }
 
-export const TRIGGER_KINDS = ['time', 'attribute', 'capability', 'device', 'automation'] as const;
+export const TRIGGER_KINDS = ['time', 'attribute', 'capability', 'device', 'automation', 'button'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 export const triggerKindOf = (trigger: Json): TriggerKind | undefined => TRIGGER_KINDS.find((kind) => isFields(trigger) && kind in trigger);
@@ -166,6 +167,8 @@ export function newTrigger(kind: TriggerKind): Fields {
       return { device: '', becomes: 'available' };
     case 'automation':
       return { automation: '', ends: 'completed' };
+    case 'button':
+      return { button: true };
   }
 }
 
@@ -188,9 +191,22 @@ export function newAction(kind: ActionKind): Fields {
       return { [kind]: [{ actions: [] }, { actions: [] }] };
     case 'finish':
       return { finish: 'safe' };
+    case 'blueprint':
+      return { blueprint: '', with: {} };
     default:
       return { [kind]: '' };
   }
+}
+
+/** Made from a blueprint: only what is put in its inputs is there. */
+export const isLinked = (content: Json): content is Fields & { blueprint: string } => isFields(content) && typeof content.blueprint === 'string';
+
+/** Whether anything in it comes from a blueprint. */
+export function usesBlueprint(content: Json, list = '/actions'): boolean {
+  return (
+    isLinked(content) ||
+    listAt(content, list).some((action, index) => kindOf(action) === 'blueprint' || innerLists(action, `${list}/${index}`).some((inner) => usesBlueprint(content, inner)))
+  );
 }
 
 export const isRange = (value: Json): value is { between: [Json, Json] } =>

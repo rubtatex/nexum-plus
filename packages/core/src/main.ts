@@ -2,9 +2,11 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pino } from 'pino';
+import { SYSTEM_AUDIO } from './audio/system.ts';
 import { loadConfig, type Config } from './config.ts';
 import { createServer } from './server.ts';
 import { openMdns } from './discovery/mdns-scanner.ts';
+import { createNetworkNameSystem } from './system/network-name.ts';
 import { openSqliteStorage } from './storage/sqlite.ts';
 import { SystemBluetooth } from './transports/system-bluetooth.ts';
 import { systemSerial } from './transports/system-serial.ts';
@@ -33,6 +35,8 @@ try {
     update: { repository, installation, dataPath, restart: () => stop('change of version') },
     history: { path: join(config.dataPath, 'history.db') },
     hardware: { serial: systemSerial, bluetooth: new SystemBluetooth(), mdns: openMdns },
+    audio: { system: SYSTEM_AUDIO },
+    networkName: createNetworkNameSystem(),
     scanners: config.demo ? [(await import('./discovery/demo-scanner.ts')).demoScanner] : [],
   });
 

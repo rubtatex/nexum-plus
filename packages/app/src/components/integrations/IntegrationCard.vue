@@ -93,6 +93,20 @@ const fix = computed(() => {
       <v-btn v-if="offers.update" color="primary" :disabled="isStoreLocked" @click="emit('install')">{{ t('store.update') }}</v-btn>
     </div>
 
+    <v-btn
+      v-if="integration.issuesUrl"
+      class="report"
+      variant="text"
+      color="secondary"
+      :prepend-icon="icons.bug"
+      :href="integration.issuesUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      :aria-label="t('store.reportBugOf', { name: integration.name })"
+    >
+      {{ t('store.reportBug') }}
+    </v-btn>
+
     <div v-if="hasFoot" class="foot">
       <span v-if="integration.operation" class="with-icon muted" role="status">
         <v-progress-circular indeterminate size="14" width="2" />{{ t(`store.operations.${integration.operation}`) }}
@@ -183,6 +197,12 @@ const fix = computed(() => {
 
 .metas > * {
   min-width: 0;
+}
+
+/* Its text starts where the others do. */
+.report {
+  align-self: flex-start;
+  margin: -6px 0 -6px -16px;
 }
 
 .update,

@@ -2,6 +2,9 @@
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 256;
 export const USERNAME_PATTERN = '^[A-Za-z0-9._-]+$';
+/** Of the name on the local network, without `.local`. */
+export const NETWORK_NAME_PATTERN = '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$';
+export const NETWORK_NAME_MAX_LENGTH = 32;
 
 /** Of dashboards. The size of a config is that of its JSON. */
 export const DASHBOARD_LIMITS = {
@@ -20,6 +23,8 @@ export const AUTOMATION_LIMITS = {
   automations: 100,
   nameLength: 64,
   noteLength: 100,
+  /** Of the text of the button that starts it. */
+  buttonLength: 40,
   textBytes: 64 * 1024,
   triggers: 20,
   /** Every condition of an automation, those inside others included. */
@@ -47,4 +52,18 @@ export const AUTOMATION_LIMITS = {
   /** Between two starts that nobody asked for by hand. */
   shortestRestartMs: 1_000,
   logLines: 100,
+} as const;
+
+/** Of blueprints. The text of one is limited as that of an automation, and so is an automation once its blueprints have given their part. */
+export const BLUEPRINT_LIMITS = {
+  blueprints: 100,
+  nameLength: 64,
+  authorLength: 64,
+  descriptionLength: 2_000,
+  inputs: 50,
+  inputDescriptionLength: 300,
+  options: 50,
+  /** Of what is put in an input of type `text`. */
+  textLength: 200,
+  addressLength: 500,
 } as const;

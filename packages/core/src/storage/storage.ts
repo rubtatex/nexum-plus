@@ -1,4 +1,5 @@
 import type { CapabilityValue, JsonObject, Sensitivity } from '@nexumplus/sdk';
+import type { TokenKind } from '../access/permissions.ts';
 
 /**
  * What the core needs from persistence. Calls are synchronous: the data is small and local, and it
@@ -18,6 +19,8 @@ export interface Storage {
   readonly expiries: ExpiryRepository;
   readonly dashboards: DashboardRepository;
   readonly automations: AutomationRepository;
+  readonly blueprints: BlueprintRepository;
+  readonly audioClients: AudioClientRepository;
   /** Runs `work` atomically; everything is rolled back when it throws. Not nestable. */
   transaction<T>(work: () => T): T;
   /** Writes a copy, whole and by itself, to a new file. */
@@ -35,7 +38,7 @@ export interface Difference {
   /** In the copy, no longer there now. */
   removed: string[];
 }
-export const COMPARED = ['devices', 'automations', 'dashboards', 'integrations', 'entries', 'accounts', 'roles', 'tokens'] as const;
+export const COMPARED = ['devices', 'automations', 'blueprints', 'dashboards', 'integrations', 'entries', 'accounts', 'roles', 'tokens'] as const;
 export type Differences = Record<(typeof COMPARED)[number], Difference> & {
   /** Whether any setting of the server or choice of an account is not the same. */
   settings: boolean;
@@ -93,12 +96,14 @@ export interface SessionRecord {
 export interface AccessTokenRecord {
   id: string;
   userId: string;
+  /** Never changes. */
+  kind: TokenKind;
   name: string;
   tokenHash: string;
   createdAt: number;
   lastUsedAt: number | null;
-  /** Raw permission names. Null: all those of the owner, whatever they become. */
-  permissions: string[] | null;
+  /** Raw permission names. */
+  permissions: string[];
   restrictions: Restrictions;
   expiresAt: number | null;
 }
@@ -242,6 +247,25 @@ export interface AdjustmentRecord {
   sensitivity?: Sensitivity;
 }
 
+/** A browser or an app on which someone turned sound on. */
+export interface AudioClientRecord {
+  /** Chosen by it, at random. */
+  id: string;
+  name: string;
+  userId: string;
+  createdAt: number;
+  lastSeenAt: number;
+}
+
+export interface AudioClientRepository {
+  list(): AudioClientRecord[];
+  get(id: string): AudioClientRecord | undefined;
+  insert(client: AudioClientRecord): void;
+  updateName(id: string, name: string): void;
+  noteSeen(id: string, at: number): void;
+  delete(id: string): void;
+}
+
 export interface DeviceRepository {
   get(id: string): DeviceRecord | undefined;
   listForEntry(entryId: string): DeviceRecord[];
@@ -262,6 +286,10 @@ export interface DeviceRepository {
   /** Capabilities that a general stop leaves as they are. */
   listKeptAtStop(deviceId: string): string[];
   setKeptAtStop(deviceId: string, capability: string, isKept: boolean): void;
+  /** Where each device that has a choice of its own is heard, hidden ones included. */
+  listAudioTargets(): { deviceId: string; targets: string[] }[];
+  /** Null: no choice of its own. */
+  setAudioTargets(deviceId: string, targets: string[] | null): void;
   /** Says which capabilities the ceilings of accounts and tokens can apply to: the others become dormant. */
   noteLimitable(deviceId: string, capabilities: readonly string[]): void;
 }
@@ -363,5 +391,30 @@ export interface AutomationRepository {
   list(): AutomationRecord[];
   insert(automation: AutomationRecord): void;
   update(automation: AutomationRecord): void;
+  delete(id: string): void;
+}
+
+export interface BlueprintRecord {
+  id: string;
+  /** Both as its text says: kept apart for whoever reads the table. */
+  kind: 'automation' | 'actions';
+  name: string;
+  /** YAML, as it was written. */
+  text: string;
+  /** The GitHub address it came from. Null when it was written or pasted here. */
+  source: string | null;
+  /** SHA-256 of the text, in hexadecimal. */
+  hash: string;
+  /** Who last saved it. */
+  savedBy: AutomationOwner;
+  savedAt: number;
+  createdAt: number;
+}
+
+export interface BlueprintRepository {
+  /** From the oldest. */
+  list(): BlueprintRecord[];
+  insert(blueprint: BlueprintRecord): void;
+  update(blueprint: BlueprintRecord): void;
   delete(id: string): void;
 }

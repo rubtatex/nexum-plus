@@ -7,6 +7,7 @@ import { onTestFinished } from 'vitest';
 import type { InjectOptions } from 'fastify';
 import { WebSocket } from 'ws';
 import { hashPassword } from '../src/access/passwords.ts';
+import { PERMISSIONS, SESSION_PERMISSIONS } from '../src/access/permissions.ts';
 import { createServer, type ServerOptions } from '../src/server.ts';
 import { openSqliteStorage } from '../src/storage/sqlite.ts';
 
@@ -36,6 +37,9 @@ export async function startTestServer(options: Partial<ServerOptions> = {}) {
   });
   return { ...server, storage };
 }
+
+/** Everything an API token can do for someone who holds everything. */
+export const API_PERMISSIONS = PERMISSIONS.filter((permission) => !SESSION_PERMISSIONS.has(permission));
 
 export type TestServer = Awaited<ReturnType<typeof startTestServer>>;
 

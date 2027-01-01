@@ -151,6 +151,14 @@ interface CapabilityBase {
    * is given there.
    */
   isAdjustable?: boolean;
+  /**
+   * For what no program may do by itself, such as putting a device back to work after its emergency stop. The server accepts
+   * it from a person signed in to the interface and from an API token, within their rights. It refuses it, with the code
+   * `person_only`, from automations and from whatever comes through the MCP endpoint, and nobody plays a pattern on it. The
+   * server never sends it by itself: `safeValue` must be `null`, and it goes with neither `pattern`, `isStopOptional` nor
+   * `isAdjustable`. Since 1.1: an earlier server refuses the description, so only declare it when `audio` is there.
+   */
+  isPersonOnly?: boolean;
 }
 
 /** An intensity, drawn as a slider. The range may be signed: a direction and a strength. */
@@ -260,6 +268,11 @@ export interface DeviceDescriptor {
   cards?: DeviceCard[];
   /** Shortest time between two commands to one capability, in milliseconds. 50 by default. */
   minCommandIntervalMs?: number;
+  /**
+   * It makes sounds with `audio.play`: people then choose where they are heard. Since 1.1: an earlier server refuses the
+   * description, so only set it when `audio` is there.
+   */
+  playsAudio?: boolean;
 }
 
 export interface DriverCommand {

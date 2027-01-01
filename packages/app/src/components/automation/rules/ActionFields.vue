@@ -10,6 +10,7 @@ import { useRuleText } from '../../../composables/rule-text.ts';
 import { isNumeric } from '../../../devices/capabilities.ts';
 import { useAutomationsStore } from '../../../stores/automations.ts';
 import CheckItem from '../../CheckItem.vue';
+import BlueprintFields from './BlueprintFields.vue';
 import ConditionEditor from './ConditionEditor.vue';
 import DrawnInput from './DrawnInput.vue';
 import DurationInput from './DurationInput.vue';
@@ -36,10 +37,10 @@ const at = (key: string) => `${props.path}/${key}`;
 const set = (key: string, value: unknown) => rules.set(at(key), value);
 
 const accepts: Partial<Record<ActionKind, (capability: Capability) => boolean>> = {
-  set: ({ kind }) => kind !== 'action',
-  act: ({ kind }) => kind === 'action',
-  play: ({ kind }) => kind === 'level' || kind === 'position',
-  end_pattern: ({ kind }) => kind === 'level' || kind === 'position',
+  set: ({ kind, isPersonOnly }) => !isPersonOnly && kind !== 'action',
+  act: ({ kind, isPersonOnly }) => !isPersonOnly && kind === 'action',
+  play: ({ kind, isPersonOnly }) => !isPersonOnly && (kind === 'level' || kind === 'position'),
+  end_pattern: ({ kind, isPersonOnly }) => !isPersonOnly && (kind === 'level' || kind === 'position'),
 };
 const capability = computed(() => say.capabilityOf(String(main.value)));
 const numeric = computed(() => (capability.value && isNumeric(capability.value) ? capability.value : undefined));
@@ -73,7 +74,8 @@ const isOptional = computed(() => ['set', 'act', 'play', 'end_pattern'].includes
 <template>
   <TargetField v-if="accepts[kind]" :key="kind" :path="at(kind)" from="capability" :accept="accepts[kind]!" @choose="chooseTarget" />
 
-  <template v-if="kind === 'set'">
+  <BlueprintFields v-if="kind === 'blueprint'" :path="path" />
+  <template v-else-if="kind === 'set'">
     <RuleField v-slot="{ wrong }" :label="t('editor.value')" :path="at('to')">
       <DrawnInput
         v-if="isNumber(capability, action.to) || isRange(action.to)"
@@ -161,7 +163,7 @@ const isOptional = computed(() => ['set', 'act', 'play', 'end_pattern'].includes
     <OptionalPart v-if="kind === 'repeat'" :path="at('until')" :label="t('editor.until')" :initial="newCondition('attribute')">
       <ConditionEditor :path="at('until')" bare />
     </OptionalPart>
-    <OptionalPart v-slot="{ id, wrong, value, set: put }" :path="at('note')" :label="t('editor.note')" initial="">
+    <OptionalPart v-if="kind !== 'blueprint'" v-slot="{ id, wrong, value, set: put }" :path="at('note')" :label="t('editor.note')" initial="">
       <v-text-field
         :id="id"
         :model-value="String(value)"

@@ -3,8 +3,9 @@ import { CommandRefusal, type Delivery } from '@nexumplus/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { refusalFor } from '../src/access/command-rights.ts';
 import { openSqliteStorage } from '../src/storage/sqlite.ts';
-import { deferred, FakeBox, LEVEL, startWithBoxes, useBoxes, useFake, FIXTURES, DESCRIPTOR } from './fake-integration.ts';
-import { browser, signInAs, startTestServer, withToken } from './helpers.ts';
+import { parseDescriptor } from '../src/devices/descriptor.ts';
+import { deferred, DOSE, FakeBox, LEVEL, REARM, startWithBoxes, useBoxes, useFake, FIXTURES, DESCRIPTOR } from './fake-integration.ts';
+import { browser, connect, signInAs, startTestServer, withToken } from './helpers.ts';
 
 const error = (status: number, code: string) => ({ status, body: { error: { code } } });
 
@@ -189,6 +190,95 @@ describe('devices', () => {
     expect((await send('DELETE', '/devices/fake_box_2')).status).toBe(204);
     expect((await send('DELETE', `/entries/${entry.id}`)).status).toBe(204);
     expect((await send('GET', '/devices')).body).toEqual([]);
+  });
+});
+
+describe('what only a person may do', () => {
+  const PATTERN = { points: [{ atMs: 0, value: 1 }, { atMs: 1_000, value: 5 }] };
+
+  async function start() {
+    const box = new FakeBox({ capabilities: [...DESCRIPTOR.capabilities!, REARM, DOSE] });
+    const stop = vi.fn<NonNullable<FakeBox['stop']>>(async () => 'confirmed');
+    box.stop = stop;
+    const started = await startWithBoxes([box]);
+    const { server, userId } = started;
+    box.handle.setAvailable({ capabilities: { level: 0, light: false } });
+    await server.app.listen({ host: '127.0.0.1', port: 0 });
+    const createToken = (restrictions?: { maxSensitivity: 'high' }) => {
+      const { auth } = server.accounts.openSession(server.accounts.getUser(userId));
+      return server.accounts.createAccessToken(auth, { kind: 'api', name: 'Script', permissions: ['devices.view', 'devices.control'], restrictions }).secret;
+    };
+    return { ...started, box, stop, createToken };
+  }
+
+  it('is shown as such', async () => {
+    const { send } = await start();
+    const { capabilities } = (await send('GET', '/devices/fake_box')).body as { capabilities: object[] };
+    expect(capabilities).toContainEqual(REARM);
+    expect(capabilities[0]).not.toHaveProperty('isPersonOnly');
+    expect(JSON.stringify((await send('GET', '/openapi.json')).body)).toContain('isPersonOnly');
+  });
+
+  it('is accepted from a session and from an API token, over HTTP and the WebSocket', async () => {
+    const { server, box, cookie, command, createToken } = await start();
+    const secret = createToken();
+    expect(await command(undefined, 'rearm')).toMatchObject({ status: 200, body: { delivery: 'confirmed' } });
+    expect((await withToken(server, secret)('POST', '/devices/fake_box/commands', { capability: 'rearm' })).status).toBe(200);
+    const page = await connect(server, { cookie });
+    page.send({ id: 1, type: 'command', device: 'fake_box', capability: 'rearm' });
+    expect(await page.next()).toMatchObject({ id: 1, ok: true });
+    const script = await connect(server);
+    script.send({ id: 1, type: 'auth', token: secret });
+    expect(await script.next()).toMatchObject({ ok: true });
+    script.send({ id: 2, type: 'command', device: 'fake_box', capability: 'rearm' });
+    expect(await script.next()).toMatchObject({ id: 2, ok: true });
+    expect(box.sent.map(({ capability }) => capability)).toEqual(Array(4).fill('rearm'));
+    expect((await command(5, 'dose')).status).toBe(200);
+  });
+
+  it('obeys every other rule', async () => {
+    const { server, box, send, command, createToken } = await start();
+    const viewer = browser(server, (await signInAs(server, 'viewer')).cookie);
+    expect(await viewer('POST', '/devices/fake_box/commands', { capability: 'rearm' })).toMatchObject(error(403, 'forbidden'));
+    const limited = withToken(server, createToken({ maxSensitivity: 'high' }));
+    expect(await limited('POST', '/devices/fake_box/commands', { capability: 'rearm' })).toMatchObject(error(403, 'sensitivity_too_high'));
+    await send('POST', '/safety/stop');
+    expect(await command(undefined, 'rearm')).toMatchObject(error(409, 'general_stop_active'));
+    expect(box.sent).toEqual([]);
+  });
+
+  it('is no pattern, whoever starts it', async () => {
+    const { box, send } = await start();
+    for (const capability of ['dose', 'rearm']) {
+      expect(await send('POST', '/devices/fake_box/patterns', { capability, pattern: PATTERN })).toMatchObject(error(403, 'person_only'));
+    }
+    expect(box.sent).toEqual([]);
+  });
+
+  it('is never sent by a stop, its release or a reconnection', async () => {
+    const { box, stop, send, command } = await start();
+    await command(5, 'dose');
+    box.sent.length = 0;
+    await send('POST', '/safety/stop');
+    expect(stop.mock.calls[0]![0].safeValues).toMatchObject({ rearm: null, dose: null });
+    // One by one, when that fails.
+    stop.mockRejectedValue(new Error('No answer'));
+    await send('POST', '/safety/stop');
+    await send('POST', '/safety/release');
+    box.handle.setUnavailable();
+    box.handle.setAvailable();
+    await vi.waitFor(() => expect(box.sent.map(({ capability }) => capability)).toContain('light'));
+    expect(box.sent.filter(({ capability }) => capability === 'rearm' || capability === 'dose')).toEqual([]);
+  });
+
+  it.each([
+    [{ ...DOSE, safeValue: 0 }, 'needs a null safeValue'],
+    [{ ...DOSE, isAdjustable: true }, 'does not go with isAdjustable'],
+    [{ ...DOSE, pattern: { stepMs: 100, pointsPerFrame: 1 } }, 'does not go with a pattern'],
+    [{ ...LEVEL, key: 'fed', pattern: { stepMs: 100, pointsPerFrame: 1, with: ['dose'] } }, 'is for a person only'],
+  ])('is refused when the server could send it by itself (%#)', (capability, reason) => {
+    const others = capability.key === 'dose' ? [] : [DOSE];
+    expect(() => parseDescriptor({ key: 'x', name: 'X', capabilities: [capability, ...others] })).toThrow(reason);
   });
 });
 
@@ -424,7 +514,7 @@ describe('commands', () => {
     await command(101);
     const { secret, record } = server.accounts.createAccessToken(
       server.accounts.openSession(server.accounts.getUser(userId)).auth,
-      { name: 'Assistant' },
+      { kind: 'api', name: 'Assistant', permissions: ['devices.control'] },
     );
     await withToken(server, secret)('POST', '/devices/fake_box/commands', { capability: 'level', value: 5 });
     const common = { at: expect.any(Number), userId, device: 'fake_box', capability: 'level', durationMs: null };

@@ -6,6 +6,9 @@ export interface Repository {
   name: string;
 }
 
+/** Where Nexum+ itself lives, with the integrations that come with it. */
+export const PROJECT_REPOSITORY: Repository = { owner: 'rubtatex', name: 'nexum-plus' };
+
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
@@ -29,6 +32,12 @@ export function parseAddress(text: string): Repository {
 
 export function toText({ owner, name }: Repository): string {
   return `${owner}/${name}`;
+}
+
+/** Where to report a bug. Null when `text` is not `owner/name`: it is never made into an address as it is. */
+export function toIssuesUrl(text: string): string | null {
+  const repository = parseCoordinates(text);
+  return repository ? `https://github.com/${toText(repository)}/issues` : null;
 }
 
 /** GitHub does not tell upper case from lower case. */

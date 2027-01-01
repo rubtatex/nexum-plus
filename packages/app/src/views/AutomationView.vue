@@ -17,6 +17,7 @@ import { useOwnerText } from '../composables/owner-text.ts';
 import { useRuleText } from '../composables/rule-text.ts';
 import { useTimeline } from '../composables/timeline.ts';
 import { automationTopic, useAutomations } from '../stores/automations.ts';
+import { useBlueprints } from '../stores/blueprints.ts';
 import { useTopics } from '../stores/live.ts';
 import { useSessionStore } from '../stores/session.ts';
 
@@ -37,6 +38,7 @@ const errorText = useErrorText();
 const ownerText = useOwnerText();
 const say = useRuleText();
 const automations = useAutomations();
+const blueprints = useBlueprints();
 useTopics(() => [automationTopic(props.id)]);
 
 const info = computed(() => automations.infoOf(props.id));
@@ -65,6 +67,11 @@ const wasDescribing = ref(false);
 function describe(): void {
   wasDescribing.value = isDescribing.value = true;
 }
+const isDetaching = ref(false);
+async function detach(): Promise<void> {
+  automations.accept(await api.automations.detach(props.id, automation.value!.revision));
+  void blueprints.load();
+}
 const isDeleting = ref(false);
 async function remove(): Promise<void> {
   await api.automations.delete(props.id);
@@ -82,6 +89,7 @@ async function remove(): Promise<void> {
         :title="t('automations.copy')"
         :to="{ name: 'automation-new', query: { from: id, kind: info.kind } }"
       />
+      <v-list-item v-if="automation?.blueprints.length" :prepend-icon="icons.detach" :title="t('blueprints.detach')" @click="isDetaching = true" />
       <v-list-item :prepend-icon="icons.delete" :title="t('common.delete')" @click="isDeleting = true" />
     </MoreMenu>
   </Teleport>
@@ -96,6 +104,11 @@ async function remove(): Promise<void> {
           <div class="muted metas">
             <span v-if="origin">{{ origin }}</span>
             <span>{{ t(`automations.kinds.${info.kind}`) }}</span>
+            <template v-if="automations.mayManage">
+              <router-link v-for="blueprint in automation?.blueprints" :key="blueprint" :to="{ name: 'blueprint', params: { id: blueprint } }" class="blueprint">
+                {{ blueprints.nameOf(blueprint) }}
+              </router-link>
+            </template>
             <span v-if="automation">{{ ownerText(automation.owner) }}</span>
             <span v-if="info.startRefusal" class="text-warning font-weight-bold">{{ t(`automations.refusals.${info.startRefusal}`) }}</span>
           </div>
@@ -158,6 +171,16 @@ async function remove(): Promise<void> {
   <AutomationDialog v-if="wasDescribing" :id="id" v-model="isDescribing" />
   <ConfirmDialog
     v-if="info"
+    v-model="isDetaching"
+    :title="t('blueprints.detachTitle', { name: info.name })"
+    :confirm-label="t('blueprints.detach')"
+    :action="detach"
+  >
+    <p class="muted ma-0">{{ t('automations.afterSave') }}</p>
+    <p v-if="info.running" class="ma-0 text-warning font-weight-bold">{{ t('automations.stopsOnSave') }}</p>
+  </ConfirmDialog>
+  <ConfirmDialog
+    v-if="info"
     v-model="isDeleting"
     :title="t('automations.deleteTitle', { name: info.name })"
     :confirm-label="t('common.delete')"
@@ -196,6 +219,10 @@ async function remove(): Promise<void> {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
+}
+
+.blueprint {
+  color: inherit;
 }
 
 .lanes {

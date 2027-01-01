@@ -30,6 +30,21 @@ export const LEVEL: Capability & { kind: 'level' } = {
   linkLoss: 'keeps',
 };
 
+/** For a person only. */
+export const REARM: Capability & { kind: 'action' } = {
+  key: 'rearm',
+  name: 'Re-arm',
+  kind: 'action',
+  role: 'other',
+  sensitivity: 'critical',
+  safeValue: null,
+  limits: { maxActiveMs: null },
+  linkLoss: 'keeps',
+  isPersonOnly: true,
+};
+/** The same with a value. */
+export const DOSE: Capability & { kind: 'level' } = { ...LEVEL, key: 'dose', name: 'Dose', safeValue: null, isPersonOnly: true };
+
 export const DESCRIPTOR: DeviceDescriptor = {
   key: 'one',
   name: 'Fake box',

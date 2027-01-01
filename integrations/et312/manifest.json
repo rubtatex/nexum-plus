@@ -1,7 +1,7 @@
 {
   "id": "et312",
   "name": "Erostek ET-312",
-  "description": "ET-312 and ET-312B boxes, over their serial cable. Not tried on a real box yet.",
+  "description": "ET-312 and ET-312B boxes, over their serial cable.",
   "version": "0.1.0",
   "apiVersion": 1,
   "official": true,

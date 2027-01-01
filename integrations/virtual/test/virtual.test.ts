@@ -2,23 +2,23 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { FlowResult, FormValues, IntegrationManifest } from '@nexumplus/sdk';
 import { textsOf } from '@nexumplus/sdk/testing';
-import { startTestCore } from '@nexumplus/core/testing';
+import { FakeAudioSystem, startTestCore } from '@nexumplus/core/testing';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { describeBox, describeSimulator } from '../src/descriptors.ts';
 
 const ROOT = new URL('../', import.meta.url);
 const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, ROOT), 'utf8')) as unknown;
 
-async function start() {
-  const core = await startTestCore({ integrationsPath: fileURLToPath(new URL('../', ROOT)) });
+async function start(sound?: FakeAudioSystem) {
+  const core = await startTestCore({ integrationsPath: fileURLToPath(new URL('../', ROOT)), ...(sound && { audio: { system: sound } }) });
   onTestFinished(core.close);
   return core;
 }
 
 const ANSWERS: FormValues[] = [{ name: 'Box' }, { channels: '2', lock: true }];
 
-async function startWithBox() {
-  const core = await start();
+async function startWithBox(sound?: FakeAudioSystem) {
+  const core = await start(sound);
   await core.configure('virtual', ANSWERS);
   return core;
 }
@@ -35,7 +35,7 @@ describe('The virtual integration', () => {
 
     const data = { name: 'Box', channels: 4, lock: true };
     const manifest = readJson('manifest.json') as IntegrationManifest;
-    const texts = textsOf(manifest, describeBox('id', data), describeSimulator('id', data), ...steps);
+    const texts = [...textsOf(manifest, describeBox('id', data), describeSimulator('id', data), ...steps), 'Virtual speaker'];
     for (const language of ['fr', 'de']) {
       const translations = readJson(`translations/${language}.json`) as Record<string, string>;
       const isTranslated = (text: string) => text.replace(/^Channel [A-D]$/, 'Channel {letter}') in translations;
@@ -61,6 +61,34 @@ describe('The virtual integration', () => {
     await core.stop();
     expect(core.state('box')).toMatchObject({ 'capability.channel_a': 0 });
     expect(core.state('box')).not.toHaveProperty('pattern.channel_a');
+  });
+
+  it('beeps where its sounds are heard, and tells what its speaker heard', async () => {
+    const sound = new FakeAudioSystem();
+    const core = await startWithBox(sound);
+    const speaker = core.server.audio.list().find(({ kind }) => kind === 'integration')!;
+    expect(speaker).toMatchObject({ name: 'Virtual speaker', available: true });
+    core.server.audio.setDeviceTargets('box', ['server:default', speaker.id]);
+    const heard = () => core.state('box_simulator');
+    expect(heard()).toMatchObject({ 'attribute.speaker': 'silent', 'attribute.sounds': 0 });
+
+    await core.send('box', 'beep', undefined, 300);
+    await vi.waitFor(() => expect(heard()).toMatchObject({ 'attribute.speaker': 'playing' }));
+    await vi.waitFor(() => expect(heard()).toMatchObject({ 'attribute.speaker': 'silent', 'attribute.sounds': 1, 'attribute.sound_length': 0.3 }));
+    expect(sound.played[0]!.received).toHaveLength(9_600);
+
+    // Longer than this test, unless it is stopped.
+    await core.send('box', 'beep', undefined, 2_000);
+    await vi.waitFor(() => expect(heard()).toMatchObject({ 'attribute.speaker': 'playing' }));
+    await core.stop();
+    expect(heard()).toMatchObject({ 'attribute.speaker': 'silent', 'attribute.sounds': 2 });
+  });
+
+  it('has its battery changed by a person', async () => {
+    const core = await startWithBox();
+    expect(core.state('box')).toMatchObject({ 'attribute.battery': 87 });
+    await core.send('box_simulator', 'change_battery');
+    expect(core.state('box')).toMatchObject({ 'attribute.battery': 100 });
   });
 
   it('opens its lock at a general stop, unless told to leave it', async () => {

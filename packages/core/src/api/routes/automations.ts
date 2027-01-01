@@ -14,6 +14,7 @@ import {
   AutomationSchema,
   AutomationStateSchema,
   CreateAutomationBody,
+  DetachBody,
   GiveBackBody,
   StartAutomationBody,
   UpdateAutomationBody,
@@ -101,6 +102,24 @@ export function registerAutomationRoutes(app: App, { automations }: ApiContext):
       const { revision, ...sent } = request.body;
       return automations.setContent(requireReader(request), request.params.id, revision, sent);
     },
+  );
+
+  app.post(
+    '/automations/:id/detach',
+    {
+      config: manage,
+      schema: {
+        tags,
+        summary: 'Cut an automation from the blueprints it uses, and become its owner',
+        description:
+          'What they say becomes its own content, for good, and is saved as any content: with the rights of the caller, and stopping it. ' +
+          `Errors: \`not_linked\`, \`cannot_detach\` when it cannot be read with its blueprints, \`content_changed\`. ${refusals}`,
+        params: AutomationParams,
+        body: DetachBody,
+        response: { 200: AutomationDetailsSchema, '4xx': ErrorSchema },
+      },
+    },
+    (request) => automations.detach(requireReader(request), request.params.id, request.body.revision),
   );
 
   app.patch(
@@ -271,7 +290,7 @@ export function registerAutomationRoutes(app: App, { automations }: ApiContext):
 const toSeen = (auth: Auth, state: TopicState): TopicState => (auth.permissions.has('devices.view') ? state : {});
 
 /** What is written names devices, and what one may change is of no use to who may not see it. */
-function requireReader(request: FastifyRequest): Auth {
+export function requireReader(request: FastifyRequest): Auth {
   const auth = requireAuth(request);
   if (!auth.permissions.has('devices.view')) throw new ApiError(403, 'forbidden', 'Needs the permission devices.view');
   return auth;

@@ -226,7 +226,7 @@ describe('who sees and changes dashboards', () => {
 
   it('is narrower for a token that may not edit, which still sees what its owner sees', async () => {
     const make = async (...permissions: Permission[]) =>
-      withToken(server, (await admin('POST', '/auth/tokens', { name: 'x', permissions })).body.token);
+      withToken(server, (await admin('POST', '/auth/tokens', { kind: 'api', name: 'x', permissions })).body.token);
     const reader = await make('devices.view');
     expect(await idsFor(reader)).toEqual(['home', 'guests', 'hidden']);
     for (const [method, path, body] of writes) {

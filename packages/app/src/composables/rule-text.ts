@@ -5,6 +5,7 @@ import { parseDuration } from '../automations/duration.ts';
 import type { LogLine, ShownAction } from '../automations/timeline.ts';
 import { decimalsOf, isNumeric } from '../devices/capabilities.ts';
 import { useAutomationsStore } from '../stores/automations.ts';
+import { useBlueprintsStore } from '../stores/blueprints.ts';
 import { useDevicesStore } from '../stores/devices.ts';
 import { useErrorText } from './action.ts';
 import { useFormat } from './format.ts';
@@ -21,6 +22,7 @@ export function useRuleText() {
   const format = useFormat();
   const devices = useDevicesStore();
   const automations = useAutomationsStore();
+  const blueprints = useBlueprintsStore();
   const describe = useCapabilityValue();
   const errorText = useErrorText();
 
@@ -153,6 +155,8 @@ export function useRuleText() {
         const result = te(`editor.endChoices.${String(content.ends)}`) ? t(`editor.endChoices.${String(content.ends)}`) : String(content.ends);
         return t('editor.said.ends', { name: automationName(content.automation), result });
       }
+      case 'button':
+        return typeof content.button === 'string' ? t('editor.said.button', { label: content.button }) : t('editor.triggerKinds.button');
       default:
         return t('editor.toChoose');
     }
@@ -213,6 +217,8 @@ export function useRuleText() {
         return [automationName(main), ...note];
       case 'finish':
         return [te(`editor.finishChoices.${String(main)}`) ? t(`editor.finishChoices.${String(main)}`) : String(main), ...note];
+      case 'blueprint':
+        return [name === '' ? t('editor.toChoose') : blueprints.nameOf(name)];
     }
   }
 
@@ -263,7 +269,7 @@ export function useRuleText() {
   }
 
   /** Those that say too little by themselves. */
-  const VAGUE = new Set(['yaml_syntax', 'unknown_key', 'missing_key', 'invalid_value', 'invalid_pattern', 'too_many', 'script_syntax', 'value_out_of_range']);
+  const VAGUE = new Set(['yaml_syntax', 'unknown_key', 'missing_key', 'invalid_value', 'invalid_pattern', 'too_many', 'script_syntax', 'value_out_of_range', 'unknown_input', 'unused_input', 'input_mismatch', 'invalid_blueprint', 'fixed_reference']);
 
   /** `content`: what is at the place of the problem. `detail` is the message of the server, in English. */
   function problem({ code, message, path }: Problem, content?: unknown): { text: string; detail: string | undefined } {
