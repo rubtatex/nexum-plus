@@ -63,6 +63,9 @@ try {
       .then(() => {
         storage.close();
         log.info('stopped');
+        // Bluetooth keeps a thread for its socket, which nothing closes: without this the process would wait for the delay above and
+        // end as a failure, although everything is stopped and saved.
+        process.exit(process.exitCode ?? 0);
       })
       .catch((error: unknown) => {
         log.error({ err: error }, 'error while stopping');

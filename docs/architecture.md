@@ -945,7 +945,8 @@ the core. Behind the hubs, `Hardware` is an interface that tests replace with th
 - **Bluetooth** (`@stoprocent/noble`): one adapter, one scan shared by whoever looks, one connection being
   established at a time, during which the scan pauses. A device is connected to only once seen. The adapter is let
   go 5 seconds after the last use. Without an adapter or the right to use it, those who asked get
-  `adapter_unavailable` and the next use tries again.
+  `adapter_unavailable` and the next use tries again. The thread that reads its socket never ends, so the server
+  ends itself once everything is closed and saved, rather than wait to be ended.
 - Libraries are imported on first use, and none is needed by the server itself. Both native ones come with prebuilt
   binaries for 64-bit ARM and x64.
 - On Linux, serial ports need the group `dialout`. Bluetooth is driven without BlueZ and needs `CAP_NET_RAW` and
